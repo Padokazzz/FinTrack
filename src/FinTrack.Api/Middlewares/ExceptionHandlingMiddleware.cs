@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using FinTrack.Infrastructure.Recurrences;
+using FinTrack.Application.Common;
 
 namespace FinTrack.Api.Middlewares;
 
@@ -45,6 +46,17 @@ public class ExceptionHandlingMiddleware
                 exception,
                 HttpStatusCode.Conflict,
                 "The data changed while this operation was being saved. Reload and try again.");
+        }
+        catch (Exception exception) when (exception is AccountHasRecurringPaymentsException ||
+            (exception is DbUpdateException { InnerException: PostgresException
+                {
+                    SqlState: PostgresErrorCodes.ForeignKeyViolation,
+                    ConstraintName: "FK_RecurringRules_Accounts_AccountId" or "FK_RecurringOccurrences_Accounts_OriginalAccountId"
+                } } && HttpMethods.IsDelete(context.Request.Method)
+                && context.Request.Path.StartsWithSegments("/api/accounts")))
+        {
+            await HandleExceptionAsync(context, exception, HttpStatusCode.Conflict,
+                AccountHasRecurringPaymentsException.Explanation, AccountHasRecurringPaymentsException.Code);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
         {
@@ -89,17 +101,16 @@ public class ExceptionHandlingMiddleware
         HttpContext context,
         Exception exception,
         HttpStatusCode statusCode,
-        string? customMessage = null)
+        string? customMessage = null,
+        string? code = null)
     {
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = (int)statusCode;
 
-        var response = new
-        {
-            message = customMessage ?? exception.Message
-        };
-
-        var json = JsonSerializer.Serialize(response);
+        var message = customMessage ?? exception.Message;
+        var json = code is null
+            ? JsonSerializer.Serialize(new { message })
+            : JsonSerializer.Serialize(new { message, code });
 
         await context.Response.WriteAsync(json);
     }

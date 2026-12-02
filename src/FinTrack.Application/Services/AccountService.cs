@@ -9,6 +9,8 @@ namespace FinTrack.Application.Services;
 
 public class AccountService : IAccountService
 {
+    public const string BalanceChangedMessage = "The account balance changed. Reload and try again.";
+
     private readonly IAccountRepository _accountRepository;
     private readonly IUnitOfWork _unitOfWork;
 
@@ -100,6 +102,30 @@ public class AccountService : IAccountService
         return Result<AccountResponse>.Success(MapToResponse(account));
     }
 
+    public async Task<Result<AccountResponse>> AdjustBalanceAsync(
+        Guid id, Guid userId, AdjustAccountBalanceRequest request, CancellationToken cancellationToken = default)
+    {
+        const decimal maxBalance = 9_999_999_999_999_999.99m;
+        if (request.Balance < -maxBalance || request.Balance > maxBalance || decimal.Round(request.Balance, 2) != request.Balance)
+            return Result<AccountResponse>.Failure("Enter a valid balance with up to two decimal places.");
+
+        var account = await _accountRepository.GetByIdAndUserIdAsync(id, userId, cancellationToken);
+        if (account is null)
+            return Result<AccountResponse>.Failure("Account not found.");
+
+        if (request.ExpectedBalance != account.CurrentBalance)
+            return Result<AccountResponse>.Failure(BalanceChangedMessage);
+
+        if (account.CurrentBalance != request.Balance)
+        {
+            account.CurrentBalance = request.Balance;
+            account.UpdatedAt = DateTime.UtcNow;
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result<AccountResponse>.Success(MapToResponse(account));
+    }
+
     public async Task<Result> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         var account = await _accountRepository.GetByIdAndUserIdAsync(id, userId, cancellationToken);
@@ -108,6 +134,9 @@ public class AccountService : IAccountService
         {
             return Result.Failure("Account not found.");
         }
+
+        if (await _accountRepository.HasRecurringPaymentsAsync(id, userId, cancellationToken))
+            throw new AccountHasRecurringPaymentsException();
 
         _accountRepository.Delete(account);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

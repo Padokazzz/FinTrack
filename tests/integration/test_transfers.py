@@ -168,6 +168,32 @@ class FinancialIntegrationTests(unittest.TestCase):
         self.assertIsNone(card["linkedBankAccountId"])
         self.assertEqual(card["availableCredit"], 100)
 
+    def test_adjusting_balance_updates_account_without_creating_an_entry(self):
+        path = f"accounts/{self.origin}/balance"
+        self.call("PUT", path, 400, {"expectedBalance": 1000}, self.token)
+        self.call("PUT", path, 400, {"balance": 850.015, "expectedBalance": 1000}, self.token)
+        updated = self.call("PUT", path, 200, {"balance": -25.75, "expectedBalance": 1000}, self.token)
+        self.assertEqual(updated["currentBalance"], Decimal("-25.75"))
+        self.assertEqual(updated["initialBalance"], 1000)
+        self.assertEqual(self.call("GET", "transactions", 200, token=self.token), [])
+        totals = self.call("GET", "summaries/overall-balance", 200, token=self.token)
+        self.assertEqual(totals["totalBalance"], Decimal("174.25"))
+        self.call("PUT", path, 409, {"balance": 50, "expectedBalance": 1000}, self.token)
+        other_token = self.register()
+        self.call("PUT", path, 404, {"balance": 50, "expectedBalance": -25.75}, other_token)
+
+    def test_account_deletion_explains_recurring_payment_conflict(self):
+        starts_on = (date.today() + timedelta(days=7)).isoformat()
+        body = self.recurrence_request(True, 35, starts_on, transaction_type=2)
+        rule = self.call("POST", "recurrences", 201, body, self.token)
+
+        conflict = self.call("DELETE", f"accounts/{self.origin}", 409, token=self.token)
+        self.assertEqual(conflict["code"], "account_has_recurring_payments")
+        self.call("PUT", f"recurrences/{rule['id']}", 204,
+                  {**body, "accountId": self.destination}, self.token)
+        self.call("DELETE", f"accounts/{self.origin}", 204, token=self.token)
+        self.call("GET", f"accounts/{self.origin}", 404, token=self.token)
+
     def test_recurrence_creation_reuses_the_same_request_id(self):
         starts_on = (date.today() + timedelta(days=7)).isoformat()
         body = {

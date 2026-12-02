@@ -13,5 +13,6 @@ public class RecurringOccurrence
     public TransactionType? OriginalType { get; set; }
     public RecurringPaymentMethod? OriginalPaymentMethod { get; set; }
     public decimal? OriginalAmount { get; set; }
+    public bool PaymentDeferred { get; set; }
     public DateTime? PostedAt { get; set; }
 }

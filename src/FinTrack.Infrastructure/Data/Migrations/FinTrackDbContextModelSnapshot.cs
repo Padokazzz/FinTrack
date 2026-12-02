@@ -212,6 +212,9 @@ namespace FinTrack.Infrastructure.Data.Migrations
                     b.Property<int?>("OriginalType")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("PaymentDeferred")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("PostedAt")
                         .HasColumnType("timestamp with time zone");
 

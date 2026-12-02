@@ -168,6 +168,96 @@ class FinancialIntegrationTests(unittest.TestCase):
         self.assertIsNone(card["linkedBankAccountId"])
         self.assertEqual(card["availableCredit"], 100)
 
+    def test_recurrence_creation_reuses_the_same_request_id(self):
+        starts_on = (date.today() + timedelta(days=7)).isoformat()
+        body = {
+            **self.recurrence_request(True, 35, starts_on, transaction_type=2),
+            "requestId": str(uuid4()),
+        }
+        barrier = Barrier(2)
+
+        def create():
+            barrier.wait(timeout=5)
+            return self.call("POST", "recurrences", 201, body, self.token)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(create)
+            second = pool.submit(create)
+            self.assertEqual(first.result()["id"], second.result()["id"])
+
+        retry = self.call("POST", "recurrences", 201, body, self.token)
+        self.assertEqual(retry["id"], body["requestId"])
+        rules = self.call("GET", "recurrences", 200, token=self.token)
+        self.assertEqual([rule["id"] for rule in rules], [retry["id"]])
+
+    def test_deferring_automatic_installment_keeps_it_unpaid_and_advances_schedule(self):
+        today = date.fromisoformat(self.agenda()["today"])
+        due = (today + timedelta(days=1)).isoformat()
+        body = self.recurrence_request(True, 35, due, transaction_type=2)
+        rule = self.call("POST", "recurrences", 201, body, self.token)
+        path = f"recurrences/{rule['id']}/occurrences/{due}"
+        self.call("PUT", f"{path}/defer", 204, token=self.token)
+        self.call("PUT", f"{path}/defer", 204, token=self.token)
+        self.call("POST", f"{path}/confirm", 400, {"amount": 35}, self.token)
+
+        agenda = self.agenda()
+        installment, next_installment = agenda["items"]
+        self.assertEqual(installment["date"], due)
+        self.assertTrue(installment["paymentDeferred"])
+        self.assertTrue(installment["pending"])
+        self.assertTrue(next_installment["automatic"])
+        self.assertFalse(next_installment["paymentDeferred"])
+        self.assert_balances(1000, 200)
+
+    def test_paying_deferred_installment_uses_payment_date_and_keeps_other_debts(self):
+        today = date.fromisoformat(self.agenda()["today"])
+        yesterday = today - timedelta(days=1)
+        due = (yesterday.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat()
+        body = self.recurrence_request(False, 35, due, transaction_type=2)
+        rule = self.call("POST", "recurrences", 201, body, self.token)
+        path = f"recurrences/{rule['id']}/occurrences/{due}"
+        self.call("PUT", f"{path}/defer", 204, token=self.token)
+        self.wait_for(self.agenda, lambda agenda: sum(
+            item["pending"] and item["date"] < today.isoformat() for item in agenda["items"]
+        ) >= 2)
+        self.assert_balances(1000, 200)
+        self.call("POST", f"{path}/confirm", 204, {"amount": 35}, self.token)
+        self.call("POST", f"{path}/confirm", 204, {"amount": 35}, self.token)
+        entries = self.call("GET", "transactions", 200, token=self.token)
+        self.assertEqual([(entry["date"][:10], entry["amount"]) for entry in entries],
+                         [(today.isoformat(), 35)])
+        agenda = self.agenda()
+        self.assertTrue(any(item["pending"] and item["date"] != due for item in agenda["items"]))
+        self.assertFalse(any(item["date"] == due for item in agenda["items"]))
+        account = next(account for account in agenda["accounts"] if account["id"] == self.origin)
+        self.assertEqual(account["currentBalance"], 965)
+
+    def test_agenda_shows_next_installment_beyond_the_balance_projection(self):
+        today = date.fromisoformat(self.agenda()["today"])
+        starts_on = (today + timedelta(days=31)).isoformat()
+        body = self.recurrence_request(True, 35, starts_on, transaction_type=2)
+        rule = self.call("POST", "recurrences", 201, body, self.token)
+
+        agenda = self.agenda()
+        self.assertEqual([(item["ruleId"], item["date"]) for item in agenda["items"]],
+                         [(rule["id"], starts_on)])
+        account = next(account for account in agenda["accounts"] if account["id"] == self.origin)
+        self.assertEqual(account["projectedBalance"], account["currentBalance"])
+
+    def test_automatic_expense_updates_balance_and_advances_to_next_installment(self):
+        today = date.fromisoformat(self.agenda()["today"])
+        body = self.recurrence_request(True, 35, today.isoformat(), transaction_type=2)
+        rule = self.call("POST", "recurrences", 201, body, self.token)
+        agenda = self.wait_for(self.agenda, lambda result: any(
+            item["ruleId"] == rule["id"] and item["date"] > today.isoformat()
+            for item in result["items"]
+        ) and all(item["date"] > today.isoformat() for item in result["items"]))
+        account = next(account for account in agenda["accounts"] if account["id"] == self.origin)
+        self.assertEqual(account["currentBalance"], 965)
+        entries = self.call("GET", "transactions", 200, token=self.token)
+        self.assertEqual([(entry["date"][:10], entry["amount"]) for entry in entries],
+                         [(today.isoformat(), 35)])
+
     def test_automatic_recurrence_recovers_missed_months_and_projects_the_next(self):
         today = date.fromisoformat(self.agenda()["today"])
         previous_month = today.replace(day=1) - timedelta(days=1)
@@ -186,7 +276,7 @@ class FinancialIntegrationTests(unittest.TestCase):
         agenda = self.agenda()
         self.assertTrue(all(item["date"] > today.isoformat() for item in agenda["items"]))
         projection = next(item for item in agenda["accounts"] if item["id"] == self.origin)
-        expected = 1200 + sum(item["amount"] for item in agenda["items"])
+        expected = 1200 + sum(item["amount"] for item in agenda["items"] if item["date"] <= agenda["through"])
         self.assertEqual(projection["projectedBalance"], expected)
         self.call("DELETE", f"recurrences/{rule['id']}", 204, token=self.token)
         self.assertEqual(len(self.call("GET", "transactions", 200, token=self.token)), 2)

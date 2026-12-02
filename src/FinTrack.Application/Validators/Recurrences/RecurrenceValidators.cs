@@ -9,6 +9,7 @@ public class CreateRecurrenceRequestValidator : AbstractValidator<CreateRecurren
     public CreateRecurrenceRequestValidator()
     {
         RuleFor(request => request.Description).NotEmpty().MaximumLength(150);
+        RuleFor(request => request.RequestId).NotEmpty().When(request => request.RequestId.HasValue);
         RuleFor(request => request.AccountId).NotEmpty();
         RuleFor(request => request.CategoryId).NotEmpty();
         RuleFor(request => request.Type).IsInEnum();

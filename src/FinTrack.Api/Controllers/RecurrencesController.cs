@@ -62,6 +62,13 @@ public class RecurrencesController(IRecurrenceService service, ICurrentUserServi
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
         await service.DeleteAsync(currentUser.UserId, id, cancellationToken) ? NoContent() : NotFound();
 
+    [HttpPut("{id:guid}/occurrences/{date}/defer")]
+    public async Task<IActionResult> DeferPayment(Guid id, DateOnly date, CancellationToken cancellationToken)
+    {
+        var result = await service.DeferPaymentAsync(currentUser.UserId, id, date, cancellationToken);
+        return result.IsSuccess ? NoContent() : Conflict(new { message = result.Error });
+    }
+
     [HttpPost("{id:guid}/occurrences/{date}/confirm")]
     public async Task<IActionResult> Confirm(Guid id, DateOnly date, ConfirmOccurrenceRequest request, CancellationToken cancellationToken)
     {

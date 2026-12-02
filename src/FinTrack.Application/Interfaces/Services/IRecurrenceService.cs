@@ -14,5 +14,6 @@ public interface IRecurrenceService
     Task<bool> SetPausedAsync(Guid userId, Guid id, bool paused, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken cancellationToken);
     Task<RecurrenceAgenda> GetAgendaAsync(Guid userId, CancellationToken cancellationToken);
+    Task<Result> DeferPaymentAsync(Guid userId, Guid ruleId, DateOnly date, CancellationToken cancellationToken);
     Task<Result> ConfirmAsync(Guid userId, Guid ruleId, DateOnly date, decimal? amount, CancellationToken cancellationToken);
 }

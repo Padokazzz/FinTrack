@@ -7,6 +7,7 @@ using FinTrack.Domain.Entities;
 using FinTrack.Domain.Enums;
 using FinTrack.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FinTrack.Infrastructure.Recurrences;
 
@@ -31,12 +32,21 @@ public class RecurrenceService(
     public async Task<Result<RecurrenceResponse>> CreateAsync(
         Guid userId, CreateRecurrenceRequest request, CancellationToken cancellationToken)
     {
+        var ruleId = request.RequestId ?? Guid.NewGuid();
+        if (request.RequestId.HasValue)
+        {
+            var existing = await FindCreatedRuleAsync(userId, ruleId, cancellationToken);
+            if (existing is not null)
+                return Result<RecurrenceResponse>.Success(ToResponse(existing));
+        }
+
         var error = await ValidateReferencesAsync(userId, request, cancellationToken);
         if (error is not null)
             return Result<RecurrenceResponse>.Failure(error);
 
         var rule = new RecurringRule
         {
+            Id = ruleId,
             UserId = userId,
             AccountId = request.AccountId,
             CategoryId = request.CategoryId,
@@ -52,11 +62,31 @@ public class RecurrenceService(
 
         rule.AmortizationSignature = integrity.Sign(rule);
         context.RecurringRules.Add(rule);
-        await context.SaveChangesAsync(cancellationToken);
-        return Result<RecurrenceResponse>.Success(new(
-            rule.Id, rule.Description, rule.AccountId, rule.CategoryId, rule.Type, rule.Amount,
-            rule.StartsOn, rule.NextDate, rule.Automatic, rule.Paused, rule.PaymentMethod, rule.EndsOn));
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (request.RequestId.HasValue &&
+            exception.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_RecurringRules" })
+        {
+            context.Entry(rule).State = EntityState.Detached;
+            var existing = await FindCreatedRuleAsync(userId, ruleId, cancellationToken);
+            return existing is null
+                ? Result<RecurrenceResponse>.Failure("Request ID is unavailable.")
+                : Result<RecurrenceResponse>.Success(ToResponse(existing));
+        }
+
+        return Result<RecurrenceResponse>.Success(ToResponse(rule));
     }
+
+    private Task<RecurringRule?> FindCreatedRuleAsync(Guid userId, Guid ruleId, CancellationToken cancellationToken) =>
+        context.RecurringRules.AsNoTracking()
+            .SingleOrDefaultAsync(rule => rule.UserId == userId && rule.Id == ruleId, cancellationToken);
+
+    private static RecurrenceResponse ToResponse(RecurringRule rule) => new(
+        rule.Id, rule.Description, rule.AccountId, rule.CategoryId, rule.Type, rule.Amount,
+        rule.StartsOn, rule.NextDate, rule.Automatic, rule.Paused, rule.PaymentMethod, rule.EndsOn);
 
     private async Task<string?> ValidateReferencesAsync(Guid userId, CreateRecurrenceRequest request, CancellationToken cancellationToken)
     {
@@ -269,10 +299,10 @@ public class RecurrenceService(
             .Select(item => new ScheduledOccurrence(item.RuleId, item.OriginalDescription ?? item.Rule.Description,
                 item.OriginalAccountId ?? item.Rule.AccountId, item.OriginalType ?? item.Rule.Type,
                 item.OriginalAccountId == null ? item.Rule.Amount : item.OriginalAmount,
-                item.Date, true, false, item.OriginalAccountId == null ? item.Rule.PaymentMethod : item.OriginalPaymentMethod))
+                item.Date, true, false, item.OriginalAccountId == null ? item.Rule.PaymentMethod : item.OriginalPaymentMethod, item.PaymentDeferred))
             .ToListAsync(cancellationToken);
         var rules = await context.RecurringRules.AsNoTracking()
-            .Where(rule => rule.UserId == userId && !rule.Paused && rule.NextDate <= through)
+            .Where(rule => rule.UserId == userId && !rule.Paused && (rule.EndsOn == null || rule.NextDate <= rule.EndsOn))
             .ToListAsync(cancellationToken);
         var accounts = await context.Accounts.AsNoTracking()
             .Where(account => account.UserId == userId)
@@ -283,14 +313,17 @@ public class RecurrenceService(
 
         foreach (var rule in rules)
         {
-            for (var date = rule.NextDate; date <= through && (rule.EndsOn == null || date <= rule.EndsOn); date = MonthlySchedule.Next(date, rule.StartsOn.Day))
+            // Include the next installment even when it falls outside the balance projection.
+            for (var date = rule.NextDate;
+                (date == rule.NextDate || date <= through) && (rule.EndsOn == null || date <= rule.EndsOn);
+                date = MonthlySchedule.Next(date, rule.StartsOn.Day))
             {
                 items.Add(new(rule.Id, rule.Description, rule.AccountId, rule.Type, rule.Amount, date,
                     false, rule.Automatic, rule.PaymentMethod));
             }
         }
 
-        var byAccount = items.ToLookup(item => item.AccountId);
+        var byAccount = items.Where(item => item.Date <= through).ToLookup(item => item.AccountId);
         var projections = accounts.Select(account =>
         {
             var scheduled = byAccount[account.Id];
@@ -300,6 +333,44 @@ public class RecurrenceService(
         }).ToList();
 
         return new(today, through, items.OrderBy(item => item.Date).ThenBy(item => item.RuleId).ToList(), projections);
+    }
+
+    public async Task<Result> DeferPaymentAsync(
+        Guid userId, Guid ruleId, DateOnly date, CancellationToken cancellationToken)
+    {
+        var rule = await context.RecurringRules.SingleOrDefaultAsync(
+            rule => rule.Id == ruleId && rule.UserId == userId, cancellationToken);
+        if (rule is null)
+            return Result.Failure("Schedule not found.");
+
+        var occurrence = await context.RecurringOccurrences.FindAsync([ruleId, date], cancellationToken);
+        if (occurrence is null)
+        {
+            if (rule.Type != TransactionType.Expense || rule.Paused || date != rule.NextDate || date > rule.EndsOn)
+                return Result.Failure("Only the next scheduled expense can be deferred.");
+
+            occurrence = new RecurringOccurrence { Rule = rule, RuleId = ruleId, Date = date };
+            context.RecurringOccurrences.Add(occurrence);
+            rule.NextDate = MonthlySchedule.Next(date, rule.StartsOn.Day);
+        }
+        else if (occurrence.PostedAt is not null || (occurrence.OriginalType ?? rule.Type) != TransactionType.Expense)
+        {
+            return Result.Failure("Only unpaid expenses can be deferred.");
+        }
+
+        occurrence.PaymentDeferred = true;
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException ||
+            exception.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_RecurringOccurrences" })
+        {
+            return Result.Failure("The installment changed. Refresh the agenda and try again.");
+        }
+
+        return Result.Success();
     }
 
     public async Task<Result> ConfirmAsync(
@@ -317,7 +388,7 @@ public class RecurrenceService(
             return Result.Success();
         }
 
-        if (occurrence.Rule.Automatic && occurrence.OriginalAccountId == null)
+        if (date > Today || (occurrence.Rule.Automatic && occurrence.OriginalAccountId == null && !occurrence.PaymentDeferred))
             return Result.Failure("Occurrence not found.");
 
         var value = amount ?? (occurrence.OriginalAccountId == null ? occurrence.Rule.Amount : occurrence.OriginalAmount);
@@ -373,7 +444,7 @@ public class RecurrenceService(
             Description = occurrence.OriginalDescription ?? rule.Description,
             Type = occurrence.OriginalType ?? rule.Type,
             Amount = amount,
-            Date = occurrence.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+            Date = (occurrence.PaymentDeferred ? Today : occurrence.Date).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
         };
         occurrence.OriginalAccountId = null;
         occurrence.OriginalCategoryId = null;

@@ -13,5 +13,7 @@ public interface IAccountService
 
     Task<Result<AccountResponse>> UpdateAsync(Guid id, Guid userId, UpdateAccountRequest request, CancellationToken cancellationToken = default);
 
+    Task<Result<AccountResponse>> AdjustBalanceAsync(Guid id, Guid userId, AdjustAccountBalanceRequest request, CancellationToken cancellationToken = default);
+
     Task<Result> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
 }

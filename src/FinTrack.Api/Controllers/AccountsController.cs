@@ -1,5 +1,6 @@
 using FinTrack.Application.DTOs.Accounts;
 using FinTrack.Application.Interfaces.Services;
+using FinTrack.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -90,6 +91,25 @@ public class AccountsController : ControllerBase
         }
 
         return Ok(result.Value);
+    }
+
+    [HttpPut("{id:guid}/balance")]
+    public async Task<IActionResult> AdjustBalance(
+        Guid id,
+        AdjustAccountBalanceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _accountService.AdjustBalanceAsync(id, _currentUserService.UserId, request, cancellationToken);
+        if (result.IsSuccess)
+            return Ok(result.Value);
+
+        var error = new { message = result.Error };
+        return result.Error switch
+        {
+            "Account not found." => NotFound(error),
+            AccountService.BalanceChangedMessage => Conflict(error),
+            _ => BadRequest(error),
+        };
     }
 
     [HttpDelete("{id:guid}")]

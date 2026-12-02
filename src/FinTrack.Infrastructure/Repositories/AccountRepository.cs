@@ -51,6 +51,14 @@ public class AccountRepository : IAccountRepository
         _context.Accounts.Update(account);
     }
 
+    public async Task<bool> HasRecurringPaymentsAsync(Guid id, Guid userId, CancellationToken cancellationToken)
+    {
+        return await _context.RecurringRules.AnyAsync(
+            rule => rule.UserId == userId && rule.AccountId == id, cancellationToken)
+            || await _context.RecurringOccurrences.AnyAsync(
+                item => item.Rule.UserId == userId && item.OriginalAccountId == id, cancellationToken);
+    }
+
     public void Delete(Account account)
     {
         _context.Accounts.Remove(account);

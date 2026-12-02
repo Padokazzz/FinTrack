@@ -15,5 +15,7 @@ public interface IAccountRepository
 
     void Update(Account account);
 
+    Task<bool> HasRecurringPaymentsAsync(Guid id, Guid userId, CancellationToken cancellationToken);
+
     void Delete(Account account);
 }

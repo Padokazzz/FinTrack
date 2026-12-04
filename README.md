@@ -4,6 +4,22 @@ API REST em **ASP.NET Core 10** e **PostgreSQL** para o FinTrack. O piloto publi
 
 [Abrir o FinTrack](https://fintrack.thecodefy.com/) · [Health check](https://fintrack.thecodefy.com/health) · [Repositório do frontend](https://github.com/Padokazzz/fintrack-web) · [Aviso de privacidade](https://fintrack.thecodefy.com/privacy)
 
+## Estado do FinTrack 2.0
+
+A branch `feature/fintrack-investments-gamification` reúne a expansão validada localmente. O endereço do piloto acima identifica a aplicação publicada. Esta revisão está em homologação local. Consulte a [auditoria de prontidão](docs/IMPLEMENTATION_CHECKLIST.md) para resultados, limitações e pendências de publicação.
+
+| Módulo | O que está disponível |
+| --- | --- |
+| Investimentos | Cadastro por classe, movimentações, estorno, preço manual, custo médio, resultados realizado e não realizado, distribuição e evolução da carteira por moeda. |
+| Mercado | Catálogo e cotações de brapi e CoinCap, indicadores BCB SGS, favoritos, detalhes por período e comparação percentual com base comum. A cobertura depende da fonte e do cache. |
+| Planejamento | Metas com contribuições ligadas a receitas e simulador de juros compostos com cenários, inflação e custos opcionais. |
+| Missões | Três missões por dia, renovação à meia-noite no fuso configurado, explicação de acertos e erros, XP, níveis sem teto de produto e emblemas por trilha. |
+| Diário e análises | Diário privado, comparação mensal de receitas e despesas e gráficos de carteira. |
+| Alertas | Preço e variação em 24 horas de ativos acompanhados, concentração por moeda e marcos de progresso e prazo de metas. Disparos ficam no app. |
+| Comunidade | Perfil de visibilidade opcional, avatar, capa, cores, links, vídeo em destaque, emblemas e XP opcionais, aplausos e seguidores. |
+
+O catálogo de mercado é compartilhado. Cotações e histórico do comparativo também têm rotas de leitura anônimas. Favoritos, carteira, metas, diário, alertas e o detalhe histórico autenticado permanecem vinculados à sessão. A Comunidade é acessível a usuários autenticados e os perfis seguem a visibilidade escolhida pelo titular.
+
 ## Documentação da API
 
 Com a API local em execução no ambiente de desenvolvimento, abra o [Swagger local](http://localhost:8080/swagger/index.html) para consultar os contratos e testar os endpoints.
@@ -143,6 +159,13 @@ A URL local e a porta são exibidas no terminal. A documentação Swagger fica d
 
 ## Executar com Docker
 
+Para API, web e PostgreSQL juntos, siga o [guia da composição FinTrack 2.0](docs/LOCAL_DOCKER_SETUP.md). As portas padrão são 18000 para o frontend e 18080 para a API. A prévia de homologação usa 18121 e 18120, respectivamente.
+
+A composição 2.0 desativa os provedores externos por padrão. Habilite `FINTRACK_BCB_ENABLED`, `FINTRACK_BRAPI_ENABLED` e `FINTRACK_COINCAP_ENABLED` conforme a configuração e os limites de cada fonte. Os controles de catálogo são independentes. Guarde tokens em um arquivo local ignorado ou no gerenciador de segredos do serviço. Veja a [integração de mercado](docs/INVESTMENTS_AND_MARKET.md).
+
+### API e PostgreSQL
+
+
 Na raiz do repositório:
 
 ```bash
@@ -187,8 +210,10 @@ A suíte unitária cobre serviços da aplicação, validadores e regras de cálc
 Para repetir a suíte HTTP localmente, use uma instância de desenvolvimento com um banco descartável e o Swagger habilitado. O teste requer Python 3, cria usuários e grava dados nesse banco.
 
 ```bash
-FINTRACK_TEST_URL=http://127.0.0.1:8080 python3 tests/integration/test_transfers.py
+FINTRACK_TEST_URL=http://127.0.0.1:8080 python3 -m unittest discover -s tests/integration -v
 ```
+
+A suíte HTTP também cobre carteira, mercado, metas, diário, missões e perfis. Os testes de entrega de e-mail e alteração controlada do histórico de amortização precisam de uma instância descartável com os recursos de teste habilitados. Confira as variáveis nos módulos em [tests/integration](tests/integration).
 
 ## Principais endpoints
 
@@ -212,6 +237,14 @@ FINTRACK_TEST_URL=http://127.0.0.1:8080 python3 tests/integration/test_transfers
 | Saldo total | `GET /api/summaries/overall-balance` |
 | Relatório por categoria | `GET /api/reports/categories?month={month}&year={year}&type={type}` |
 | Exportação mensal | `GET /api/reports/transactions.csv?month={month}&year={year}` |
+| Carteira e evolução | `GET /api/investments/portfolio` e `GET /api/investments/portfolio/history` |
+| Cotações, catálogo e comparação compartilhados | `GET /api/market/public-quotes`, `GET /api/market/catalog` e `GET /api/market/comparison-history` |
+| Séries, variações e favoritos | `GET /api/market`, `GET /api/market/series` e `GET, PUT, DELETE /api/market/favorites` |
+| Metas, simulação e diário | `/api/goals`, `POST /api/projections` e `/api/journal` |
+| Alertas | `GET, POST /api/market/alerts` e `PUT /api/market/alerts/{id}` |
+| Missões | `GET /api/gamification` e `POST /api/gamification/missions/{id}/complete` |
+| Perfil e comunidade | `/api/profiles/me`, `GET /api/profiles/me/view`, `GET /api/profiles/directory` e `GET /api/profiles/people/{username}` |
+| Seguir e deixar de seguir | `PUT, DELETE /api/profiles/people/{username}/follow` e `GET /api/profiles/directory?following=true` |
 | Resumo mensal | `GET /api/summaries/monthly?month={month}&year={year}` |
 
 As rotas de consulta, atualização e remoção de recursos individuais também recebem seus respectivos identificadores. Consulte o Swagger para os contratos completos de request e response.
@@ -273,7 +306,7 @@ O titular autenticado pode solicitar `POST /api/auth/privacy/export` ou
 `POST /api/auth/privacy/delete` informando a senha atual. Há um limite
 compartilhado de cinco tentativas por minuto por usuário.
 A exportação retorna, em JSON versionado, cadastro, contas financeiras,
-categorias, lançamentos, transferências, recorrências, ocorrências e limites.
+categorias, lançamentos, transferências, recorrências, ocorrências, limites, carteira, preços manuais, favoritos, metas, diário, XP, alertas, perfil social, aplausos enviados e perfis visíveis que a pessoa segue.
 A exclusão é transacional no banco ativo, revoga as sessões de renovação e
 impede o uso de tokens de acesso vinculados ao cadastro excluído.
 
@@ -322,7 +355,7 @@ docker buildx build --platform linux/amd64 --load \
 
 Os argumentos de build são informações públicas. Publique a imagem no GHCR e aponte o serviço do Render para a tag publicada. Configure a porta 8080 e o health check `/health`. Defina `AllowedHosts`, `ReverseProxy__EnforcesHttps=true`, `Database__ApplyMigrationsOnStartup=false`, as variáveis JWT, a chave HMAC e o remetente de verificação.
 
-Em produção, a API usa o papel `fintrack_runtime`. Ao introduzir tabelas, conceda apenas os privilégios exigidos pela aplicação. Na tabela `"RecurrenceAmortizations"`, o papel precisa de `SELECT`, `INSERT` e `UPDATE`.
+Em produção, a API usa o papel `fintrack_runtime`. Ao introduzir tabelas, conceda apenas os privilégios exigidos pela aplicação. Em um banco novo, conceda também `SELECT`, `INSERT` e `UPDATE` na tabela `"RecurrenceAmortizations"`. O script de provisionamento inclui essas permissões para instalações novas. A migração `ExpandMarketAlerts` também concede essas permissões quando o papel já existe.
 
 [Deploy de imagens no Render](https://render.com/docs/deploying-an-image) · [Conexões com o PostgreSQL no Neon](https://neon.com/docs/connect/connect-from-any-app)
 

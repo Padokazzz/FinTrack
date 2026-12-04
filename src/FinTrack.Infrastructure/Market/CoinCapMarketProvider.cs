@@ -20,7 +20,9 @@ public class CoinCapMarketProvider(HttpClient client, TimeProvider clock, IConfi
     internal static string? FindSlug(string symbol) => Slugs.GetValueOrDefault(symbol);
 
     public string Source => "CoinCap";
-    public TimeSpan Interval => TimeSpan.FromMinutes(ReadInt("Market:CoinCapIntervalMinutes", 720, 30, 1440));
+    public TimeSpan Interval => configuration.GetValue<bool>("Market:CoinCapQuotesOnly")
+        ? TimeSpan.FromMinutes(720)
+        : TimeSpan.FromMinutes(ReadInt("Market:CoinCapIntervalMinutes", 720, 30, 1440));
 
     public async Task<IReadOnlyList<MarketObservation>> ReadAsync(CancellationToken ct)
     {

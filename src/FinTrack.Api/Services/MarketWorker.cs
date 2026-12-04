@@ -4,22 +4,31 @@ using FinTrack.Infrastructure.Market;
 namespace FinTrack.Api.Services;
 
 public class MarketWorker(IEnumerable<IMarketDataProvider> providers, IServiceScopeFactory scopes,
-    ILogger<MarketWorker> logger, MarketAvailability availability) : BackgroundService
+    ILogger<MarketWorker> logger, MarketAvailability availability, IConfiguration configuration, TimeProvider clock) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(providers.Select(provider => RefreshAsync(provider, stoppingToken)));
 
     private async Task RefreshAsync(IMarketDataProvider provider, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(provider.Interval);
+        var quotesOnly = provider.Source == "CoinCap" && configuration.GetValue<bool>("Market:CoinCapQuotesOnly");
+        if (quotesOnly && (!configuration.GetValue<bool>("Market:CoinCapEnabled")
+            || string.IsNullOrWhiteSpace(configuration["Market:CoinCapToken"])))
+            return;
+
+        using var timer = new PeriodicTimer(quotesOnly ? TimeSpan.FromHours(1) : provider.Interval);
         do
         {
             try
             {
+                await using var scope = scopes.CreateAsyncScope();
+                if (quotesOnly
+                    && !await scope.ServiceProvider.GetRequiredService<MarketCatalog>().ReserveCoinCapQuoteWindowAsync(clock.GetUtcNow(), ct))
+                    continue;
+
                 var points = await provider.ReadAsync(ct);
                 if (points.Count > 0)
                 {
-                    await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<MarketStore>().SaveAsync(points, ct);
                     await scope.ServiceProvider.GetRequiredService<MarketAlerts>().EvaluateAsync(points, ct);
                     availability.MarkSuccess(provider.Source);

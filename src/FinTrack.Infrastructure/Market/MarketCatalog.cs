@@ -32,6 +32,20 @@ public class MarketCatalog(FinTrackDbContext db)
         return cursor;
     }
 
+    // Reserve before calling CoinCap so failed calls, restarts, and overlapping instances share the same limit.
+    public async Task<bool> ReserveCoinCapQuoteWindowAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var utc = now.UtcDateTime;
+        var window = new DateTimeOffset(utc.Date.AddHours(utc.Hour < 12 ? 0 : 12), TimeSpan.Zero);
+        var reserved = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "MarketCatalogCursors" ("Source", "StartedAt", "Credits", "Offset", "Completed")
+            VALUES ('CoinCapQuotes', {window}, 0, 0, false)
+            ON CONFLICT ("Source") DO UPDATE SET "StartedAt" = EXCLUDED."StartedAt"
+            WHERE "MarketCatalogCursors"."StartedAt" < EXCLUDED."StartedAt"
+            """, ct);
+        return reserved == 1;
+    }
+
     public Task SaveCursorAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 
     public async Task SaveCoinCapPageAsync(IEnumerable<MarketCatalogAsset> page, CancellationToken ct)

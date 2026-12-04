@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Market;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -119,8 +120,61 @@ builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
 builder.Services.AddScoped<RecurrenceService>();
 builder.Services.AddScoped<IRecurrenceService>(services => services.GetRequiredService<RecurrenceService>());
 builder.Services.AddHostedService<RecurrenceWorker>();
+builder.Services.AddHttpClient<BcbMarketProvider>(client =>
+{
+    client.BaseAddress = new Uri("https://api.bcb.gov.br/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddHttpClient<BrapiMarketProvider>(client =>
+{
+    client.BaseAddress = new Uri("https://brapi.dev/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddHttpClient<CoinCapMarketProvider>(client =>
+{
+    client.BaseAddress = new Uri("https://rest.coincap.io/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddSingleton<IMarketDataProvider>(services => services.GetRequiredService<CoinCapMarketProvider>());
+builder.Services.AddSingleton<IMarketDataProvider>(services => services.GetRequiredService<BcbMarketProvider>());
+builder.Services.AddSingleton<IMarketDataProvider>(services => services.GetRequiredService<BrapiMarketProvider>());
+builder.Services.AddScoped<MarketStore>();
+builder.Services.AddSingleton<HistoricalPriceStorage>();
+builder.Services.AddSingleton(services => new ProviderHistory(
+    services.GetRequiredService<IHttpClientFactory>().CreateClient,
+    services.GetRequiredService<IConfiguration>(), services.GetRequiredService<TimeProvider>(),
+    services.GetRequiredService<HistoricalPriceStorage>(), services.GetRequiredService<ILogger<ProviderHistory>>()));
+builder.Services.AddHttpClient("bcb-history", client =>
+{
+    client.BaseAddress = new Uri("https://api.bcb.gov.br/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddScoped<MarketCatalog>();
+builder.Services.AddHttpClient("brapi-catalog", client =>
+{
+    client.BaseAddress = new Uri("https://brapi.dev/");
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddHttpClient("coincap-catalog", client =>
+{
+    client.BaseAddress = new Uri("https://rest.coincap.io/");
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddHostedService<MarketCatalogWorker>();
+builder.Services.AddSingleton<MarketAvailability>();
+builder.Services.AddScoped<MarketFavorites>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Investments.ManualPrices>();
+builder.Services.AddScoped<MarketAlerts>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Gamification.GamificationService>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Journal.JournalService>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Goals.GoalService>();
+builder.Services.AddHostedService<MarketWorker>();
+builder.Services.AddHostedService<PersonalAlertWorker>();
 builder.Services.AddScoped<RefreshSessionService>();
 builder.Services.AddScoped<PrivacyService>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Social.ProfileService>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Investments.InvestmentService>();
+builder.Services.AddScoped<FinTrack.Infrastructure.Investments.PortfolioService>();
 builder.Services.AddJwtAuthentication(builder.Configuration);
 
 builder.Services.AddCors(options =>
@@ -245,7 +299,7 @@ if (serveWeb)
     app.Use(async (context, next) =>
     {
         context.Response.Headers.ContentSecurityPolicy =
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://icons.brapi.dev; connect-src 'self'; object-src 'none'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
         context.Response.Headers.XContentTypeOptions = "nosniff";
         context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
         await next();

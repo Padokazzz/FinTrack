@@ -42,6 +42,36 @@ public sealed class PrivacyService(FinTrackDbContext db, IPasswordHasher passwor
             .Select(x => new { x.Id, x.RuleId, x.Date, x.Amount, x.Installments, x.RemainingBefore, x.RemainingAfter, x.ComparedPayment, x.Savings }).ToList();
         var emailVerification = await db.EmailVerifications.Where(x => x.UserId == userId)
             .Select(x => new { x.VerifiedAt, x.LastActivityAt }).SingleOrDefaultAsync(ct);
+        var investments = await db.InvestmentAssets.AsNoTracking().Where(x => x.UserId == userId)
+            .Select(x => new
+            {
+                x.Id, x.Name, x.Symbol, x.Class, x.Currency, x.CreatedAt, x.UpdatedAt,
+                Movements = x.Movements.OrderBy(m => m.Date).ThenBy(m => m.CreatedAt).Select(m => new
+                {
+                    m.Id, m.Kind, m.Date, m.Quantity, m.UnitPrice, m.Fees, m.CreatedAt, m.ReversedAt
+                }).ToList()
+            }).ToListAsync(ct);
+        var manualPrices = await db.InvestmentManualPrices.AsNoTracking().Where(
+            x => db.InvestmentAssets.Any(a => a.Id == x.AssetId && a.UserId == userId)).ToListAsync(ct);
+        var marketFavorites = await db.MarketFavorites.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct);
+        var goals = await db.FinancialGoals.AsNoTracking().Where(x => x.UserId == userId)
+            .Include(x => x.Allocations).ToListAsync(ct);
+        var journal = await db.FinancialJournalEntries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct);
+        var experience = await db.ExperienceEvents.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct);
+        var alerts = await db.MarketAlerts.AsNoTracking().Where(x => x.UserId == userId).ToListAsync(ct);
+        var alertHistory = await db.MarketAlertOccurrences.AsNoTracking().Where(
+            x => db.MarketAlerts.Any(a => a.Id == x.AlertId && a.UserId == userId)).ToListAsync(ct);
+        var socialProfile = await db.SocialProfiles.AsNoTracking().Where(x => x.UserId == userId)
+            .Select(x => new { x.Username, x.DisplayName, x.Bio, x.Visible, x.ShowBadges, x.AvatarStyle, x.Palette, x.Cover, x.Tagline, x.Interests, x.PinnedBadgeId, x.AvatarPng, x.CoverPng, x.PageColor, x.AccentColor, x.HighlightsJson, x.ContactUrl })
+            .SingleOrDefaultAsync(ct);
+        var sentApplause = await (from applause in db.ProfileApplause.AsNoTracking()
+                                   join recipient in db.SocialProfiles.AsNoTracking() on applause.RecipientId equals recipient.UserId
+                                   where applause.SenderId == userId
+                                   select new { applause.CreatedAt, Recipient = recipient.Visible ? recipient.Username : null }).ToListAsync(ct);
+        var following = await (from follow in db.ProfileFollows.AsNoTracking()
+                               join target in db.SocialProfiles.AsNoTracking() on follow.FollowedId equals target.UserId
+                               where follow.FollowerId == userId && target.Visible
+                               select new { follow.CreatedAt, target.Username }).ToListAsync(ct);
         var limits = await insights.GetLimitsAsync(userId, ct);
 
         await transaction.CommitAsync(ct);
@@ -49,7 +79,8 @@ public sealed class PrivacyService(FinTrackDbContext db, IPasswordHasher passwor
         {
             schemaVersion = 1,
             profile = new { user.Id, user.Name, user.Email, user.CreatedAt, user.UpdatedAt },
-            accounts, categories, transactions, transfers, recurrences, occurrences, amortizations, limits, emailVerification
+            socialProfile, sentApplause, following,
+            accounts, categories, transactions, transfers, recurrences, occurrences, amortizations, limits, emailVerification, investments, manualPrices, marketFavorites, goals, journal, experience, alerts, alertHistory
         };
     }
 

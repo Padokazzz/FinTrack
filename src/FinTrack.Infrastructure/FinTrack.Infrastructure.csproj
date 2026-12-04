@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="FinTrack.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\FinTrack.Domain\FinTrack.Domain.csproj" />
     <ProjectReference Include="..\FinTrack.Application\FinTrack.Application.csproj" />
   </ItemGroup>

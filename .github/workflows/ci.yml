@@ -21,9 +21,11 @@ jobs:
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release --no-build
       - name: Start API and PostgreSQL
-        run: docker compose up --detach --build
-      - name: Run integration tests
-        run: python3 tests/integration/test_transfers.py
+        run: |
+          docker compose up --detach --build
+          curl --retry 30 --retry-delay 1 --retry-all-errors --fail --silent http://127.0.0.1:8080/health
+      - name: Run HTTP integration tests
+        run: python3 -m unittest discover -s tests/integration -v
       - name: Show container logs
         if: failure()
         run: docker compose logs --no-color

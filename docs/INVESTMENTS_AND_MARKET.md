@@ -26,6 +26,12 @@ Nome, capitalização e logo são opcionais. Os logos da brapi vêm de `icons.br
 
 Os gráficos usam séries dos provedores e, quando indisponíveis, podem usar snapshots existentes com origem identificada. Janelas longas podem mostrar cobertura parcial. Janelas com menos de dois pontos mostram um estado sem gráfico. Máximas e mínimas usam os valores da série retornada. O catálogo lista ativos que ainda podem estar sem cotação acompanhada. Consulte a [auditoria de prontidão](IMPLEMENTATION_CHECKLIST.md) para o retrato da cobertura local.
 
+## CoinCap com duas consultas por dia
+
+No Render, habilite `Market__CoinCapQuotesOnly=true` junto das variáveis de ativação, token e símbolos. A aplicação agrupa os símbolos em uma chamada e reserva no PostgreSQL no máximo uma tentativa por janela UTC, das 00h às 12h e das 12h às 00h. Falhas e reinícios consomem ou respeitam a mesma reserva. O limite vale para as chamadas desta instalação. Uso externo da mesma chave e a cobrança por volume de resposta continuam sujeitos ao provedor.
+
+O modo pausa a sincronização externa do catálogo e do histórico do CoinCap. Cotações, catálogo e séries já salvos no PostgreSQL continuam disponíveis para todas as contas. Cada cotação indica a data de referência e o estado de atualização. Se uma janela recente não tiver observações, a API pode servir o último período histórico armazenado e sinaliza esse recuo. As duas cotações periódicas alimentam novos snapshots. No Compose, use `FINTRACK_COINCAP_QUOTES_ONLY=true`.
+
 ## Ativação local
 
 Use um arquivo `.env.market.local` ignorado pelo Git. A brapi aceita `PETR4,VALE3,ITUB4,MGLU3` sem token. Para outros símbolos, informe `FINTRACK_BRAPI_TOKEN` e ajuste a lista e o orçamento do plano. A CoinCap usa `FINTRACK_COINCAP_TOKEN` e inicia com BTC, ETH e SOL. Enquanto a chave CoinCap estiver vazia, o worker não consulta esse provedor.

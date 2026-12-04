@@ -20,6 +20,9 @@ public class MarketCatalogWorker(IHttpClientFactory clients, IServiceScopeFactor
         Func<MarketCatalog, CancellationToken, Task> sync, CancellationToken ct)
     {
         var configName = source == "brapi" ? "Brapi" : source;
+        if (source == "CoinCap" && configuration.GetValue<bool>("Market:CoinCapQuotesOnly"))
+            return;
+
         if (!configuration.GetValue<bool>($"Market:{configName}CatalogEnabled"))
             return;
 

@@ -95,6 +95,25 @@ public class MarketProviderTests
     }
 
     [Fact]
+    public async Task CoinCapQuotesOnlyForcesTwelveHoursAndSkipsExternalHistory()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Market:CoinCapEnabled"] = "true",
+            ["Market:CoinCapToken"] = "test-token",
+            ["Market:CoinCapQuotesOnly"] = "true",
+            ["Market:CoinCapIntervalMinutes"] = "30"
+        }).Build();
+        var clock = new StubClock(DateTimeOffset.Parse("2026-12-03T16:00:00Z"));
+        using var client = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("Unexpected history call")));
+        var quotes = new CoinCapMarketProvider(client, clock, settings);
+        var history = new ProviderHistory(_ => throw new InvalidOperationException("Unexpected history client"), settings, clock);
+
+        Assert.Equal(TimeSpan.FromHours(12), quotes.Interval);
+        Assert.Null(await history.ReadAsync("CoinCap", "bitcoin", 7, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task CoinCapHistoryDeduplicatesAndCachesProviderPoints()
     {
         var now = DateTimeOffset.Parse("2026-12-03T16:00:00Z");

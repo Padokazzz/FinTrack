@@ -21,6 +21,9 @@ public class ProviderHistory(Func<string, HttpClient> createClient, IConfigurati
     private long nextCoinCapRequest;
     private readonly SemaphoreSlim[] keys = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
 
+    internal bool CanExtend(string source) => source == "BCB SGS"
+        || source == "CoinCap" && !configuration.GetValue<bool>("Market:CoinCapQuotesOnly");
+
     public async Task<ProviderPriceHistory?> ReadAsync(string source, string id, int? days, CancellationToken ct)
     {
         if (!Regex.IsMatch(id, "^[a-zA-Z0-9][a-zA-Z0-9-]{0,99}$") || source is not ("brapi" or "CoinCap" or "BCB SGS"))
@@ -69,7 +72,8 @@ public class ProviderHistory(Func<string, HttpClient> createClient, IConfigurati
                     ? null : source switch
                     {
                         "brapi" => await BrapiAsync(id, window, ct),
-                        "CoinCap" => await CoinCapAsync(id, window, ct),
+                        "CoinCap" => configuration.GetValue<bool>("Market:CoinCapQuotesOnly")
+                            ? null : await CoinCapAsync(id, window, ct),
                         _ => await BcbAsync(id, ct),
                     };
             }
@@ -93,9 +97,17 @@ public class ProviderHistory(Func<string, HttpClient> createClient, IConfigurati
                 else
                 {
                     history = await storage.ReadAsync(source, id, source == "BCB SGS" && id == "IPCA-MENSAL" ? "monthly" : Interval(source, window), ct);
-                    if (history is null && source == "CoinCap" && window != 1)
-                        history = await storage.ReadAsync(source, id, window == 7 ? "d1" : "h1", ct)
-                            ?? await storage.ReadAsync(source, id, "m15", ct);
+                    if (history is null && source == "CoinCap")
+                    {
+                        foreach (var granularity in new[] { "d1", "h1", "m15" })
+                        {
+                            if (granularity == Interval(source, window))
+                                continue;
+                            history = await storage.ReadAsync(source, id, granularity, ct);
+                            if (history is not null)
+                                break;
+                        }
+                    }
                     if (history is not null && (source is "CoinCap" or "BCB SGS") && window is null)
                         history = history with { CoverageLimited = true };
                 }

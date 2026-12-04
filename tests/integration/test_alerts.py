@@ -32,6 +32,27 @@ class AlertIntegrationTests(unittest.TestCase):
         self.assertEqual({"alerts": [], "history": []}, self.call("GET", path, 200, token=other))
 
     @unittest.skipUnless(os.getenv("FINTRACK_ALERT_TEST_PSQL"), "Requires isolated market data")
+    def test_stored_tracking_remains_shared_outside_the_requested_window(self):
+        symbol = "PAST" + uuid4().hex[:6].upper()
+        subprocess.run([os.environ["FINTRACK_ALERT_TEST_PSQL"], "-v", "ON_ERROR_STOP=1",
+                        "-h", os.environ["FINTRACK_INTEGRITY_TEST_PG_SOCKET"], "-U", "fintrack", "-d", "postgres",
+                        "-c", f'''INSERT INTO "MarketObservations"
+                        ("Source","Symbol","Unit","Value","ObservedAt","FetchedAt","Category") VALUES
+                        ('CoinCap','{symbol}','USD',11,now()-interval '2 days',now()-interval '2 days','crypto'),
+                        ('CoinCap','{symbol}','USD',10,now()-interval '2 days 12 hours',now()-interval '2 days','crypto');'''],
+                       check=True, capture_output=True)
+        quote = self.call("GET", f"market/public-quotes?search={symbol}", 200)[0]
+        self.assertEqual(11, quote["value"])
+        self.assertTrue(quote["stale"])
+        path = f"market/series?source=CoinCap&symbol={symbol}&days=1"
+        first = self.call("GET", path, 200, token=self.register())
+        second = self.call("GET", path, 200, token=self.register())
+        self.assertEqual(first["points"], second["points"])
+        self.assertEqual([10, 11], [point["value"] for point in first["points"]])
+        self.assertTrue(first["historicalFallback"])
+        self.assertLess(first["lastObservedAt"], first["requestedFrom"])
+
+    @unittest.skipUnless(os.getenv("FINTRACK_ALERT_TEST_PSQL"), "Requires isolated market data")
     def test_catalog_comparison_uses_history_without_a_tracking_snapshot(self):
         slug = "integration-" + uuid4().hex[:12]
         subprocess.run([os.environ["FINTRACK_ALERT_TEST_PSQL"], "-v", "ON_ERROR_STOP=1",

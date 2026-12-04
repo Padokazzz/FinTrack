@@ -15,6 +15,7 @@ services:
       Market__BrapiClasses: ${FINTRACK_BRAPI_CLASSES:-}
       Market__BrapiIntervalMinutes: ${FINTRACK_BRAPI_INTERVAL_MINUTES:-120}
       Market__BrapiMonthlyRequests: ${FINTRACK_BRAPI_MONTHLY_REQUESTS:-1000}
+      Market__CoinCapQuotesOnly: ${FINTRACK_COINCAP_QUOTES_ONLY:-false}
       Market__CoinCapEnabled: ${FINTRACK_COINCAP_ENABLED:-false}
       Market__CoinCapToken: ${FINTRACK_COINCAP_TOKEN:-}
       Market__CoinCapSymbols: ${FINTRACK_COINCAP_SYMBOLS:-BTC,ETH,SOL}

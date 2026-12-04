@@ -14,7 +14,7 @@ public record MarketSeries(IReadOnlyList<MarketPricePoint> Points, int Observati
     DateTimeOffset? FirstObservedAt, DateTimeOffset? LastObservedAt, decimal? Low, decimal? High,
     DateTimeOffset? RequestedFrom, string? Origin = null, string? Granularity = null,
     DateTimeOffset? FetchedAt = null, string? Unit = null, bool ProviderHistoryUnavailable = false, bool CoverageLimited = false, IReadOnlyList<MarketHistoryWindow>? Windows = null,
-    bool CanExtendHistory = false);
+    bool CanExtendHistory = false, bool HistoricalFallback = false);
 public record MarketPricePoint(DateTimeOffset ObservedAt, decimal Value, decimal? Volume, decimal? MarketCap, bool GapBefore = false);
 public record MarketHistoryWindow(int Days, IReadOnlyList<MarketPricePoint> Points, int ObservationCount,
     DateTimeOffset FirstObservedAt, DateTimeOffset LastObservedAt, decimal Low, decimal High, string? Granularity = null);
@@ -160,7 +160,8 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
         var start = days.HasValue ? now.AddDays(-days.Value) : (DateTimeOffset?)null;
         var query = db.MarketObservations.AsNoTracking()
             .Where(x => x.Source == source && x.Symbol == symbol && x.ObservedAt <= now);
-        var latestUnit = await query.OrderByDescending(x => x.ObservedAt).Select(x => x.Unit).FirstOrDefaultAsync(ct);
+        var latest = await query.OrderByDescending(x => x.ObservedAt).Select(x => new { x.Unit, x.ObservedAt }).FirstOrDefaultAsync(ct);
+        var latestUnit = latest?.Unit;
         var id = source == "CoinCap" ? CoinCapMarketProvider.FindSlug(symbol) : symbol;
         if (providerId is not null)
         {
@@ -178,6 +179,15 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
         if (external is not null && (latestUnit is null || latestUnit == external.Unit))
         {
             var observed = external.Points.Where(x => !start.HasValue || x.ObservedAt >= start).ToArray();
+            var matchingSnapshot = providerId is null || source != "CoinCap" || providerId == CoinCapMarketProvider.FindSlug(symbol);
+            var historicalFallback = false;
+            if (observed.Length == 0 && days is { } duration && external.Points.Count > 0
+                && (!matchingSnapshot || latest is null || latest.ObservedAt <= external.Points[^1].ObservedAt))
+            {
+                historicalFallback = true;
+                var lastStored = external.Points[^1].ObservedAt;
+                observed = external.Points.Where(x => x.ObservedAt >= lastStored.AddDays(-duration)).ToArray();
+            }
             if (observed.Length > 0)
             {
                 var sampled = FormatSeries(observed, external.Granularity);
@@ -196,15 +206,25 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
                     observed.Min(x => x.Value), observed.Max(x => x.Value), start, "provider", external.Granularity,
                     external.FetchedAt, external.Unit, external.Cached, external.CoverageLimited,
                     windows,
-                    CanExtendHistory: (source is "CoinCap" or "BCB SGS") && days is null && external.CoverageLimited);
+                    CanExtendHistory: history.CanExtend(source) && days is null && external.CoverageLimited,
+                    HistoricalFallback: historicalFallback);
             }
         }
         // Catalog slugs can share a ticker. Never return another asset's tracking series for them.
         if (providerId is not null && source == "CoinCap" && providerId != CoinCapMarketProvider.FindSlug(symbol))
             return new([], 0, null, null, null, null, start, ProviderHistoryUnavailable: true);
         query = query.Where(x => x.Unit == latestUnit);
-        if (start.HasValue)
-            query = query.Where(x => x.ObservedAt >= start.Value);
+        var historicalTracking = false;
+        if (start is { } requestedStart && days is { } durationDays)
+        {
+            var effectiveStart = requestedStart;
+            if (latest is not null && latest.ObservedAt < requestedStart)
+            {
+                historicalTracking = true;
+                effectiveStart = latest.ObservedAt.AddDays(-durationDays);
+            }
+            query = query.Where(x => x.ObservedAt >= effectiveStart);
+        }
 
         var coverage = await query.GroupBy(x => x.Unit).Select(group => new
         {
@@ -213,7 +233,7 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
         }).SingleOrDefaultAsync(ct);
         if (coverage is null)
             return new([], 0, null, null, null, null, start, ProviderHistoryUnavailable: supportsHistory,
-                CanExtendHistory: source == "CoinCap" && days is null);
+                CanExtendHistory: source == "CoinCap" && history.CanExtend(source) && days is null);
 
         var granularity = source == "BCB SGS" ? latestUnit == "PCT_AM" ? "monthly" : "1d" : null;
         if (includeWindows)
@@ -223,7 +243,8 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
             return new(FormatSeries(rows, granularity), rows.Length, coverage.First, coverage.Last, coverage.Low,
                 coverage.High, start, source == "BCB SGS" ? "provider" : "tracking", granularity,
                 Unit: latestUnit, ProviderHistoryUnavailable: supportsHistory,
-                Windows: AvailableWindows(rows, granularity), CanExtendHistory: source == "CoinCap" && days is null);
+                Windows: AvailableWindows(rows, granularity), CanExtendHistory: source == "CoinCap" && history.CanExtend(source) && days is null,
+                HistoricalFallback: historicalTracking);
         }
 
         // Keep the latest real observation in each time bucket, including both endpoints.
@@ -241,7 +262,7 @@ public class MarketStore(FinTrackDbContext db, TimeProvider clock, MarketAvailab
         }
         return new(points, coverage.Count, coverage.First, coverage.Last, coverage.Low, coverage.High, start, source == "BCB SGS" ? "provider" : "tracking",
             source == "BCB SGS" ? latestUnit == "PCT_AM" ? "monthly" : "1d" : null,
-            Unit: latestUnit, ProviderHistoryUnavailable: supportsHistory);
+            Unit: latestUnit, ProviderHistoryUnavailable: supportsHistory, HistoricalFallback: historicalTracking);
     }
 
     internal static IReadOnlyList<MarketHistoryWindow> AvailableWindows(MarketPricePoint[] points, string? granularity)

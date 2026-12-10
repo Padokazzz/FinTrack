@@ -163,7 +163,7 @@ Para API, web e PostgreSQL juntos, siga o [guia da composição FinTrack 2.0](do
 
 A composição 2.0 desativa os provedores externos por padrão. Habilite `FINTRACK_BCB_ENABLED`, `FINTRACK_BRAPI_ENABLED` e `FINTRACK_COINCAP_ENABLED` conforme a configuração e os limites de cada fonte. Os controles de catálogo são independentes. Guarde tokens em um arquivo local ignorado ou no gerenciador de segredos do serviço. Veja a [integração de mercado](docs/INVESTMENTS_AND_MARKET.md).
 
-### API, PostgreSQL e RabbitMQ
+### API, PostgreSQL, RabbitMQ e Worker
 
 Na raiz do repositório:
 
@@ -193,7 +193,7 @@ Para simular uma queda do broker, execute `docker compose stop rabbitmq` e repit
 
 Com `RabbitMq__Enabled=true`, o POST de lançamentos grava `transaction.created.v1` em `OutboxMessages` na mesma transação que grava o lançamento e atualiza o saldo. Isso vale para receitas e despesas criadas pelo endpoint de lançamentos. Transferências e lançamentos gerados por recorrência têm fluxos próprios. O contrato inclui `EventId`, `CorrelationId`, versão, IDs, tipo, valor, moeda contábil BRL e datas. O corpo da mensagem usa JSON com nomes em camelCase.
 
-O publicador lê uma linha por vez com `FOR UPDATE SKIP LOCKED`, publica uma mensagem persistente na exchange `fintrack.transactions` e só preenche `ProcessedAt` após confirmação do RabbitMQ. A fila durável `fintrack.gamification.transaction-created.v1` acumula os eventos para o futuro consumidor. O envio obrigatório permite detectar mensagens sem rota. Uma falha de publicação remarca a próxima tentativa com backoff exponencial de 2 a 60 segundos. Uma interrupção entre a confirmação do broker e o commit no PostgreSQL pode causar reentrega com o mesmo `EventId`.
+O publicador lê uma linha por vez com `FOR UPDATE SKIP LOCKED`, publica uma mensagem persistente na exchange `fintrack.transactions` e só preenche `ProcessedAt` após confirmação do RabbitMQ. A fila durável `fintrack.gamification.transaction-created.v1` entrega os eventos ao worker de gamificação. O envio obrigatório permite detectar mensagens sem rota. Uma falha de publicação remarca a próxima tentativa com backoff exponencial de 2 a 60 segundos. Uma interrupção entre a confirmação do broker e o commit no PostgreSQL pode causar reentrega com o mesmo `EventId`.
 
 Para observar o fluxo, pare o RabbitMQ, crie um lançamento no app e consulte o outbox. Ao religar o broker, a linha recebe `ProcessedAt` e a mensagem aparece na fila do painel.
 
@@ -205,6 +205,26 @@ SQL
 ```
 
 No ambiente local, as linhas processadas permanecem disponíveis para inspeção. O Compose local habilita o fluxo e aplica a migração na inicialização. Para habilitar a publicação em outro ambiente, aplique a migração e conceda acesso à tabela para a role de runtime antes de ligar `RabbitMq__Enabled`.
+
+### Worker de gamificação
+
+```mermaid
+flowchart LR
+    API[FinTrack API] -->|Lançamento, saldo e outbox no mesmo commit| DB[(PostgreSQL)]
+    DB -->|Evento pendente| Pub[Publicador da API]
+    Pub -->|transaction.created.v1| Rabbit[RabbitMQ]
+    Rabbit -->|Fila de gamificação| Worker[FinTrack.Worker]
+    Worker -->|Caso de uso de gamificação| DB
+    Worker -->|Falha definitiva| DLQ[Fila de mensagens mortas]
+```
+
+O worker roda em um container próprio no Compose local. O primeiro lançamento processado rende **5 XP** por usuário e aparece no histórico de gamificação. O caso de uso grava o identificador do evento e a recompensa na mesma transação, usando as chaves únicas de `ExperienceEvents`. Reentregas com o mesmo `EventId` não repetem o efeito. Novos lançamentos também não repetem o bônus de primeiro lançamento. Missões de revisão continuam exigindo a confirmação do usuário.
+
+O consumidor confirma a entrega (ACK) após o commit. Cada tentativa tem até cinco segundos para gravar no banco. Falhas de processamento têm três novas tentativas com intervalos de 1, 2 e 4 segundos enquanto o worker mantém a entrega. Ao reiniciar o worker ou perder a conexão, o RabbitMQ pode reentregar a mensagem e a contagem local de tentativas recomeça. Contratos inválidos e falhas após a última tentativa vão para a fila durável `fintrack.gamification.transaction-created.v1.dead`. O worker confirma a entrega original após o RabbitMQ confirmar o envio para essa fila. Use `docker compose logs -f worker` para acompanhar os IDs do evento e da correlação.
+
+Para ver o fluxo, pare o worker com `docker compose stop worker`, crie um lançamento de uma conta de teste e confira a fila no painel. Inicie o consumidor com `docker compose start worker` e consulte o histórico de XP. Para rodar o teste xUnit de reentrega concorrente, aponte `FINTRACK_WORKER_TEST_DATABASE` para um PostgreSQL de teste com as migrações aplicadas e execute `dotnet test FinTrack.slnx --filter ConcurrentDeliveryOfSameEventCreditsXpOnce`.
+
+O worker e a API compartilham o banco no ambiente local. A configuração do piloto continua com seu processo de deploy atual.
 
 Para encerrar:
 

@@ -20,10 +20,14 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release --no-build
-      - name: Start API and PostgreSQL
+      - name: Start the local integration stack
         run: |
           docker compose up --detach --build
           curl --retry 30 --retry-delay 1 --retry-all-errors --fail --silent http://127.0.0.1:8080/health
+      - name: Test concurrent transaction delivery against PostgreSQL
+        env:
+          FINTRACK_WORKER_TEST_DATABASE: Host=127.0.0.1;Port=5432;Database=fintrack_db;Username=fintrack_user;Password=CHANGE_THIS_LOCAL_POSTGRES_PASSWORD
+        run: dotnet test --configuration Release --no-build --filter ConcurrentDeliveryOfSameEventCreditsXpOnce
       - name: Run HTTP integration tests
         run: python3 -m unittest discover -s tests/integration -v
       - name: Show container logs

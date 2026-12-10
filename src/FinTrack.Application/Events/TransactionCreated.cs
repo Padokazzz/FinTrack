@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FinTrack.Domain.Enums;
 
 namespace FinTrack.Application.Events;
@@ -16,5 +17,6 @@ public sealed record TransactionCreated(
 {
     public const string EventType = "transaction.created.v1";
 
-    public int Version => 1;
+    [JsonRequired]
+    public int Version { get; init; } = 1;
 }

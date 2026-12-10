@@ -1,5 +1,4 @@
 using System.Text;
-using FinTrack.Application.Events;
 using FinTrack.Infrastructure.Data;
 using FinTrack.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -11,9 +10,6 @@ public sealed class OutboxPublisher(
     IServiceScopeFactory scopeFactory, ConnectionFactory connectionFactory, ILogger<OutboxPublisher> logger)
     : BackgroundService
 {
-    private const string Exchange = "fintrack.transactions";
-    private const string Queue = "fintrack.gamification.transaction-created.v1";
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -87,12 +83,7 @@ public sealed class OutboxPublisher(
         var options = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
         await using var channel = await connection.CreateChannelAsync(options, cancellationToken);
 
-        await channel.ExchangeDeclareAsync(Exchange, ExchangeType.Topic, durable: true,
-            cancellationToken: cancellationToken);
-        await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false,
-            cancellationToken: cancellationToken);
-        await channel.QueueBindAsync(Queue, Exchange, TransactionCreated.EventType,
-            cancellationToken: cancellationToken);
+        await TransactionMessaging.DeclareAsync(channel, cancellationToken);
 
         var properties = new BasicProperties
         {
@@ -103,7 +94,7 @@ public sealed class OutboxPublisher(
             Persistent = true
         };
 
-        await channel.BasicPublishAsync(Exchange, message.EventType, mandatory: true, properties,
+        await channel.BasicPublishAsync(TransactionMessaging.Exchange, message.EventType, mandatory: true, properties,
             Encoding.UTF8.GetBytes(message.Payload), cancellationToken);
     }
 }

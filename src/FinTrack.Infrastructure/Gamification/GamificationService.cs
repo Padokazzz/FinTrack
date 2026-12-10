@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using FinTrack.Application.Events;
 using FinTrack.Domain.Entities;
 using FinTrack.Domain.Enums;
 using FinTrack.Infrastructure.Data;
@@ -10,6 +11,26 @@ namespace FinTrack.Infrastructure.Gamification;
 
 public class GamificationService(FinTrackDbContext db, TimeProvider clock, TimeZoneInfo timeZone)
 {
+    private const string FirstTransactionActivity = "FirstTransaction";
+    private const int FirstTransactionPoints = 5;
+
+    public async Task<bool> RecordTransactionCreatedAsync(TransactionCreated message, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.Users.AnyAsync(user => user.Id == message.UserId, ct))
+            return false;
+
+        var recorded = await AddAsync(message.UserId, $"event:transaction-created:{message.EventId:N}",
+            "TransactionCreatedEvent", message.TransactionId, 0, ct, occurredAt: message.CreatedAt);
+        if (!recorded)
+            return false;
+
+        var awarded = await AddAsync(message.UserId, "bonus:first-transaction",
+            FirstTransactionActivity, message.TransactionId, FirstTransactionPoints, ct, occurredAt: message.CreatedAt);
+        await transaction.CommitAsync(ct);
+        return awarded;
+    }
+
     public async Task RecordGoalCreatedAsync(Guid userId, Guid goalId, CancellationToken ct)
     {
         await AddAsync(userId, "achievement:first-goal", "FirstGoal", goalId, 0, ct);
@@ -135,7 +156,9 @@ public class GamificationService(FinTrackDbContext db, TimeProvider clock, TimeZ
             history = history.Select(item => new
             {
                 item.Key, item.Activity, item.OriginId, item.Points, item.OccurredAt,
-                title = MissionCatalog.All.FirstOrDefault(mission => mission.Id == item.Activity)?.Title
+                title = item.Activity == FirstTransactionActivity
+                    ? "Primeiro lançamento registrado"
+                    : MissionCatalog.All.FirstOrDefault(mission => mission.Id == item.Activity)?.Title
             })
         };
     }

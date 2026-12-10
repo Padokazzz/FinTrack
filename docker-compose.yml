@@ -58,6 +58,22 @@ services:
     ports:
       - "8080:8080"
 
+  worker:
+    build:
+      context: .
+      dockerfile: src/FinTrack.Worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-fintrack}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-CHANGE_THIS_LOCAL_RABBITMQ_PASSWORD}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fintrack_db};Username=${POSTGRES_USER:-fintrack_user};Password=${POSTGRES_PASSWORD:-CHANGE_THIS_LOCAL_POSTGRES_PASSWORD}
+
 volumes:
   fintrack_postgres_data:
   fintrack_rabbitmq_data:

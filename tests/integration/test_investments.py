@@ -19,6 +19,11 @@ class InvestmentIntegrationTests(unittest.TestCase):
         })
         return self.call("POST", "auth/login", 200, credentials)["token"]
 
+    def assert_only_transaction_bonus(self, progress):
+        history = progress["history"]
+        self.assertIn([item["activity"] for item in history], ([], ["FirstTransaction"]))
+        self.assertEqual(5 if history else 0, progress["xp"])
+
     def test_history_position_idempotency_reversal_and_isolation(self):
         self.call("GET", "investments", 401)
         owner, other = self.register(), self.register()
@@ -105,8 +110,7 @@ class InvestmentIntegrationTests(unittest.TestCase):
         self.assertTrue(progress["missions"])
         self.assertFalse({"cash-flow", "fixed-variable", "goal-basics"} &
                          {mission["id"] for mission in progress["missions"]})
-        self.assertEqual(0, progress["xp"])
-        self.assertEqual([], progress["history"])
+        self.assert_only_transaction_bonus(progress)
         self.assertEqual(4, len(progress["achievements"]))
         badges = {badge["id"]: badge for badge in progress["badges"]}
         self.assertEqual(1, badges["three-goals"]["progress"])
@@ -118,7 +122,7 @@ class InvestmentIntegrationTests(unittest.TestCase):
         self.call("DELETE", f"{path}/{income['id']}", 204, token=owner)
         self.call("POST", f"goals/{second['id']}/allocations", 204, allocation, owner)
         after = self.call("GET", "gamification", 200, token=owner)
-        self.assertEqual(0, after["xp"])
+        self.assert_only_transaction_bonus(after)
         updated = {badge["id"]: badge for badge in after["badges"]}
         self.assertEqual(2, updated["three-goals"]["progress"])
         self.assertEqual(badges["goal-finisher"]["unlockedAt"], updated["goal-finisher"]["unlockedAt"])
@@ -142,7 +146,7 @@ class InvestmentIntegrationTests(unittest.TestCase):
         self.assertEqual([100, 100], [month["totalIncome"] for month in comparison])
         self.call("POST", "gamification/monthly-comparison", 200,
                   {"first": periods["second"], "second": periods["first"]}, owner)
-        self.assertEqual(0, self.call("GET", "gamification", 200, token=owner)["xp"])
+        self.assert_only_transaction_bonus(self.call("GET", "gamification", 200, token=owner))
 
     def test_daily_missions_on_new_accounts_and_idempotent_completion(self):
         from concurrent.futures import ThreadPoolExecutor

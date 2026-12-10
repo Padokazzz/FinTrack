@@ -13,7 +13,7 @@ using FinTrack.Infrastructure.Extensions;
 using FinTrack.Application.Extensions;
 using FinTrack.Api.Services;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using RabbitMQ.Client;
+using FinTrack.Infrastructure.Messaging;
 using FinTrack.Application.Interfaces.Services;
 using FluentValidation;
 using FinTrack.Application.DTOs.Auth;
@@ -255,15 +255,7 @@ var rabbitMq = builder.Configuration.GetSection("RabbitMq");
 var rabbitMqEnabled = rabbitMq.GetValue<bool>("Enabled");
 if (rabbitMqEnabled)
 {
-    builder.Services.AddSingleton(new ConnectionFactory
-    {
-        HostName = rabbitMq["Host"] ?? "localhost",
-        Port = rabbitMq.GetValue("Port", 5672),
-        UserName = rabbitMq["Username"] ?? "fintrack",
-        Password = rabbitMq["Password"] ?? string.Empty,
-        AutomaticRecoveryEnabled = false,
-        RequestedConnectionTimeout = TimeSpan.FromSeconds(2)
-    });
+    builder.Services.AddSingleton(RabbitMqConnection.Create(rabbitMq));
     builder.Services.AddHostedService<OutboxPublisher>();
     builder.Services.AddHealthChecks().AddCheck<RabbitMqHealthCheck>(
         "rabbitmq", timeout: TimeSpan.FromSeconds(3));

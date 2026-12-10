@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using FinTrack.Application.DTOs.Reports;
 using FinTrack.Application.Events;
 using FinTrack.Infrastructure.Messaging;
@@ -17,11 +16,6 @@ namespace FinTrack.Infrastructure.Repositories;
 
 public class TransactionRepository : ITransactionRepository
 {
-    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter<TransactionType>(JsonNamingPolicy.CamelCase) }
-    };
-
     private readonly FinTrackDbContext _context;
     private readonly ILogger<TransactionRepository> _logger;
     private readonly bool _outboxEnabled;
@@ -151,7 +145,7 @@ public class TransactionRepository : ITransactionRepository
             UserId = transaction.UserId,
             EventType = TransactionCreated.EventType,
             CorrelationId = correlationId,
-            Payload = JsonSerializer.Serialize(message, EventJson),
+            Payload = JsonSerializer.Serialize(message, TransactionMessaging.Json),
             CreatedAt = createdAt,
             NextAttemptAt = createdAt
         });

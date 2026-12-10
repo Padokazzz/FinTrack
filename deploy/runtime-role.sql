@@ -11,7 +11,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public."FinancialJournalEntries", public."SocialProfiles", public."ProfileApplause", public."ProfileFollows",
   public."MarketAlerts", public."MarketAlertOccurrences",
     public."Users", public."Accounts", public."Categories", public."Transactions",
-    public."Transfers", public."RefreshSessions", public."RecurringRules",
+    public."OutboxMessages", public."Transfers", public."RefreshSessions", public."RecurringRules",
     public."RecurringOccurrences", public."SpendingBudgets", public."EmailVerifications"
 TO fintrack_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public."RecurrenceAmortizations" TO fintrack_runtime;

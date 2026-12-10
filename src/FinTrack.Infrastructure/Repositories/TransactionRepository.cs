@@ -1,4 +1,11 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using FinTrack.Application.DTOs.Reports;
+using FinTrack.Application.Events;
+using FinTrack.Infrastructure.Messaging;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using FinTrack.Application.DTOs.Transactions;
 using FinTrack.Application.Interfaces.Repositories;
 using FinTrack.Domain.Entities;
@@ -10,11 +17,21 @@ namespace FinTrack.Infrastructure.Repositories;
 
 public class TransactionRepository : ITransactionRepository
 {
-    private readonly FinTrackDbContext _context;
+    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter<TransactionType>(JsonNamingPolicy.CamelCase) }
+    };
 
-    public TransactionRepository(FinTrackDbContext context)
+    private readonly FinTrackDbContext _context;
+    private readonly ILogger<TransactionRepository> _logger;
+    private readonly bool _outboxEnabled;
+
+    public TransactionRepository(FinTrackDbContext context, IConfiguration configuration,
+        ILogger<TransactionRepository> logger)
     {
         _context = context;
+        _logger = logger;
+        _outboxEnabled = configuration.GetValue<bool>("RabbitMq:Enabled");
     }
 
     public Task<List<Transaction>> GetFilteredAsync(
@@ -115,9 +132,31 @@ public class TransactionRepository : ITransactionRepository
             .FirstOrDefaultAsync(transaction => transaction.Id == id && transaction.UserId == userId, cancellationToken);
     }
 
-    public Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default)
+    public async Task AddAsync(Transaction transaction, CancellationToken cancellationToken = default)
     {
-        return _context.Transactions.AddAsync(transaction, cancellationToken).AsTask();
+        await _context.Transactions.AddAsync(transaction, cancellationToken);
+        if (!_outboxEnabled)
+            return;
+
+        var eventId = Guid.NewGuid();
+        var correlationId = Activity.Current?.TraceId.ToString() ?? eventId.ToString("N");
+        var createdAt = DateTime.UtcNow;
+        var message = new TransactionCreated(eventId, correlationId, transaction.UserId,
+            transaction.Id, transaction.Type, transaction.Amount, "BRL", transaction.CategoryId,
+            transaction.Date, createdAt);
+
+        _context.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = eventId,
+            UserId = transaction.UserId,
+            EventType = TransactionCreated.EventType,
+            CorrelationId = correlationId,
+            Payload = JsonSerializer.Serialize(message, EventJson),
+            CreatedAt = createdAt,
+            NextAttemptAt = createdAt
+        });
+
+        _logger.LogDebug("Staged outbox event {EventId} for correlation {CorrelationId}", eventId, correlationId);
     }
 
     public void Update(Transaction transaction)

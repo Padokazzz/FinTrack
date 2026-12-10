@@ -189,6 +189,23 @@ Para testar uma mensagem no painel:
 
 Para simular uma queda do broker, execute `docker compose stop rabbitmq` e repita os dois checks. O health geral continua retornando 200. Depois de `docker compose start rabbitmq`, o health do broker volta a 200 assim que ele aceitar conexões.
 
+### Outbox de lançamentos
+
+Com `RabbitMq__Enabled=true`, o POST de lançamentos grava `transaction.created.v1` em `OutboxMessages` na mesma transação que grava o lançamento e atualiza o saldo. Isso vale para receitas e despesas criadas pelo endpoint de lançamentos. Transferências e lançamentos gerados por recorrência têm fluxos próprios. O contrato inclui `EventId`, `CorrelationId`, versão, IDs, tipo, valor, moeda contábil BRL e datas. O corpo da mensagem usa JSON com nomes em camelCase.
+
+O publicador lê uma linha por vez com `FOR UPDATE SKIP LOCKED`, publica uma mensagem persistente na exchange `fintrack.transactions` e só preenche `ProcessedAt` após confirmação do RabbitMQ. A fila durável `fintrack.gamification.transaction-created.v1` acumula os eventos para o futuro consumidor. O envio obrigatório permite detectar mensagens sem rota. Uma falha de publicação remarca a próxima tentativa com backoff exponencial de 2 a 60 segundos. Uma interrupção entre a confirmação do broker e o commit no PostgreSQL pode causar reentrega com o mesmo `EventId`.
+
+Para observar o fluxo, pare o RabbitMQ, crie um lançamento no app e consulte o outbox. Ao religar o broker, a linha recebe `ProcessedAt` e a mensagem aparece na fila do painel.
+
+```bash
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT "Id", "EventType", "CorrelationId", "RetryCount", "NextAttemptAt", "ProcessedAt"
+FROM "OutboxMessages" ORDER BY "CreatedAt" DESC LIMIT 5;
+SQL
+```
+
+No ambiente local, as linhas processadas permanecem disponíveis para inspeção. O Compose local habilita o fluxo e aplica a migração na inicialização. Para habilitar a publicação em outro ambiente, aplique a migração e conceda acesso à tabela para a role de runtime antes de ligar `RabbitMq__Enabled`.
+
 Para encerrar:
 
 ```bash

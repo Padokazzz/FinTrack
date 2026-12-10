@@ -1,4 +1,5 @@
 using FinTrack.Domain.Entities;
+using FinTrack.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace FinTrack.Infrastructure.Data;
@@ -25,6 +26,8 @@ public class FinTrackDbContext : DbContext
     public DbSet<Category> Categories => Set<Category>();
 
     public DbSet<Transaction> Transactions => Set<Transaction>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public DbSet<Transfer> Transfers => Set<Transfer>();
 

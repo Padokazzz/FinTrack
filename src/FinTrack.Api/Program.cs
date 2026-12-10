@@ -264,6 +264,7 @@ if (rabbitMqEnabled)
         AutomaticRecoveryEnabled = false,
         RequestedConnectionTimeout = TimeSpan.FromSeconds(2)
     });
+    builder.Services.AddHostedService<OutboxPublisher>();
     builder.Services.AddHealthChecks().AddCheck<RabbitMqHealthCheck>(
         "rabbitmq", timeout: TimeSpan.FromSeconds(3));
 }

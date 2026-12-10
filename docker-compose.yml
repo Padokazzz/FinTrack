@@ -16,6 +16,23 @@ services:
       timeout: 5s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fintrack}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-CHANGE_THIS_LOCAL_RABBITMQ_PASSWORD}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - fintrack_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   api:
     build:
       context: .
@@ -27,6 +44,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
+      RabbitMq__Enabled: "true"
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USER:-fintrack}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-CHANGE_THIS_LOCAL_RABBITMQ_PASSWORD}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fintrack_db};Username=${POSTGRES_USER:-fintrack_user};Password=${POSTGRES_PASSWORD:-CHANGE_THIS_LOCAL_POSTGRES_PASSWORD}
       Jwt__Issuer: ${JWT_ISSUER:-FinTrack.Api}
       Jwt__Audience: ${JWT_AUDIENCE:-FinTrack.Client}
@@ -39,3 +60,4 @@ services:
 
 volumes:
   fintrack_postgres_data:
+  fintrack_rabbitmq_data:

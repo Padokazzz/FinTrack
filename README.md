@@ -163,8 +163,7 @@ Para API, web e PostgreSQL juntos, siga o [guia da composição FinTrack 2.0](do
 
 A composição 2.0 desativa os provedores externos por padrão. Habilite `FINTRACK_BCB_ENABLED`, `FINTRACK_BRAPI_ENABLED` e `FINTRACK_COINCAP_ENABLED` conforme a configuração e os limites de cada fonte. Os controles de catálogo são independentes. Guarde tokens em um arquivo local ignorado ou no gerenciador de segredos do serviço. Veja a [integração de mercado](docs/INVESTMENTS_AND_MARKET.md).
 
-### API e PostgreSQL
-
+### API, PostgreSQL e RabbitMQ
 
 Na raiz do repositório:
 
@@ -173,11 +172,22 @@ cp .env.example .env
 docker compose up --build
 ```
 
-A configuração Docker disponibiliza a API e o PostgreSQL. No ambiente descrito pelo projeto, a documentação fica em:
+A documentação da API fica em [localhost:8080/swagger](http://localhost:8080/swagger). O painel do RabbitMQ fica em [localhost:15672](http://localhost:15672) e usa `RABBITMQ_USER` e `RABBITMQ_PASSWORD` do `.env`. O painel e a porta AMQP 5672 ficam restritos à máquina local. O volume do broker conserva filas e mensagens entre reinícios.
 
-```text
-http://localhost:8080/swagger
+```bash
+curl -i http://localhost:8080/health
+curl -i http://localhost:8080/health/rabbitmq
 ```
+
+O segundo endpoint abre uma conexão AMQP autenticada com `RabbitMQ.Client`. Retorna HTTP 200 quando o broker está acessível e HTTP 503 quando a conexão falha. O Compose local habilita esse endpoint. A inicialização da API depende do PostgreSQL e segue mesmo durante uma indisponibilidade do RabbitMQ.
+
+Para testar uma mensagem no painel:
+
+1. Em **Queues and Streams**, crie a fila `fintrack.smoke`.
+2. Abra a fila e, em **Publish message**, envie o payload `{"source":"smoke-test"}`.
+3. Em **Get messages**, selecione **Automatic ack**, leia o payload e exclua a fila de teste.
+
+Para simular uma queda do broker, execute `docker compose stop rabbitmq` e repita os dois checks. O health geral continua retornando 200. Depois de `docker compose start rabbitmq`, o health do broker volta a 200 assim que ele aceitar conexões.
 
 Para encerrar:
 

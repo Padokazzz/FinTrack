@@ -9,13 +9,11 @@ namespace FinTrack.Tests.Messaging;
 
 public sealed class TransactionExperienceTests
 {
-    private const string TestDatabase = "FINTRACK_WORKER_TEST_DATABASE";
-
     [PostgresFact]
     public async Task ConcurrentDeliveryOfSameEventCreditsXpOnce()
     {
         var options = new DbContextOptionsBuilder<FinTrackDbContext>()
-            .UseNpgsql(Environment.GetEnvironmentVariable(TestDatabase)!).Options;
+            .UseNpgsql(Environment.GetEnvironmentVariable(PostgresFactAttribute.ConnectionVariable)!).Options;
         await using var db = new FinTrackDbContext(options);
         var user = new User { Name = "Worker test", Email = $"worker-{Guid.NewGuid():N}@example.test" };
         db.Users.Add(user);
@@ -46,15 +44,6 @@ public sealed class TransactionExperienceTests
             await using var scope = new FinTrackDbContext(options);
             var gamification = new GamificationService(scope, TimeProvider.System, TimeZoneInfo.Utc);
             return await gamification.RecordTransactionCreatedAsync(delivery, CancellationToken.None);
-        }
-    }
-
-    private sealed class PostgresFactAttribute : FactAttribute
-    {
-        public PostgresFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TestDatabase)))
-                Skip = $"Set {TestDatabase} to an isolated, migrated PostgreSQL database.";
         }
     }
 }

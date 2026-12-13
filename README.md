@@ -232,6 +232,12 @@ O worker e a API compartilham o banco no ambiente local. A configuração do pil
 
 O cliente consulta `GET /api/reports/csv-exports/{id}` e, após receber `ready`, baixa o resultado em `GET /api/reports/csv-exports/{id}/file`. A consulta e o download exigem autenticação e pertencimento do pedido. A geração usa os lançamentos disponíveis no momento em que o worker executa o pedido. O PostgreSQL guarda o CSV por até 24 horas para download, e o worker remove registros expirados a cada hora. Reentregas reutilizam o resultado armazenado. A rota síncrona `GET /api/reports/transactions.csv` continua disponível durante a transição.
 
+### Notificações de alertas
+
+O avaliador de mercado e o `PersonalAlertWorker` detectam cruzamentos de preço, variação, concentração por moeda, progresso de meta e prazo. Com `RabbitMq__Enabled=true`, gravam `alert.triggered.v1` no outbox junto com o novo estado da regra. O publicador encaminha o evento pela exchange `fintrack.alerts`. O `FinTrack.Worker` consome a fila `fintrack.notifications.alert-triggered.v1` e registra a ocorrência no histórico existente em `GET /api/market/alerts`.
+
+A regra continua sendo rearmada quando o indicador cruza o limiar no sentido oposto. O histórico recebe uma notificação por regra e por dia no fuso `Recurrences:TimeZone`. A gravação bloqueia a regra no PostgreSQL durante a checagem de duplicatas, inclusive quando duas entregas chegam juntas. O consumidor usa a política de retentativas do worker e encaminha falhas definitivas a `fintrack.notifications.alert-triggered.v1.dead`. Com RabbitMQ desabilitado, a avaliação continua gravando o histórico diretamente.
+
 Para encerrar:
 
 ```bash

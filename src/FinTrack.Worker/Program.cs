@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Market;
 using FinTrack.Application.Extensions;
 using FinTrack.Infrastructure.Extensions;
 using FinTrack.Infrastructure.Gamification;
@@ -16,6 +17,8 @@ builder.Services.AddSingleton(RabbitMqConnection.Create(builder.Configuration.Ge
 builder.Services.AddHostedService<TransactionCreatedConsumer>();
 
 builder.Services.AddHostedService<ReportRequestedConsumer>();
+builder.Services.AddScoped<AlertNotifications>();
+builder.Services.AddHostedService<AlertTriggeredConsumer>();
 builder.Services.AddHostedService<ExpiredReportsCleanup>();
 
 await builder.Build().RunAsync();

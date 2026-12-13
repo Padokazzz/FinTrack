@@ -3,7 +3,11 @@ import subprocess
 import time
 import unittest
 from datetime import date, timedelta
+from urllib.error import HTTPError
+from urllib.request import urlopen
 from uuid import uuid4
+
+from test_transfers import BASE_URL
 
 import test_investments
 
@@ -100,7 +104,18 @@ class AlertIntegrationTests(unittest.TestCase):
         observation("10 seconds", 101)
         time.sleep(2)
         observation("1 second", 125)
-        self.assertEqual(25, wait_for_count(change_id, 2))
+        try:
+            with urlopen(f"{BASE_URL}/health/rabbitmq", timeout=5):
+                async_alerts = True
+        except HTTPError as error:
+            if error.code not in (404, 503):
+                raise
+            async_alerts = error.code == 503
+
+        if async_alerts:
+            self.assertEqual(20, wait_for_count(change_id, 1))
+        else:
+            self.assertEqual(25, wait_for_count(change_id, 2))
 
         today = date.today()
         goal = self.call("POST", "goals", 201, {

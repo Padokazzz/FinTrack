@@ -1,3 +1,4 @@
+using FinTrack.Application.Events;
 using System.Text;
 using FinTrack.Infrastructure.Data;
 using FinTrack.Infrastructure.Messaging;
@@ -83,7 +84,16 @@ public sealed class OutboxPublisher(
         var options = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
         await using var channel = await connection.CreateChannelAsync(options, cancellationToken);
 
-        await TransactionMessaging.DeclareAsync(channel, cancellationToken);
+        var exchange = message.EventType switch
+        {
+            TransactionCreated.EventType => TransactionMessaging.Exchange,
+            ReportRequested.EventType => ReportMessaging.Exchange,
+            _ => throw new InvalidOperationException($"Unknown outbox event type: {message.EventType}")
+        };
+        if (message.EventType == ReportRequested.EventType)
+            await ReportMessaging.DeclareAsync(channel, cancellationToken);
+        else
+            await TransactionMessaging.DeclareAsync(channel, cancellationToken);
 
         var properties = new BasicProperties
         {
@@ -94,7 +104,7 @@ public sealed class OutboxPublisher(
             Persistent = true
         };
 
-        await channel.BasicPublishAsync(TransactionMessaging.Exchange, message.EventType, mandatory: true, properties,
+        await channel.BasicPublishAsync(exchange, message.EventType, mandatory: true, properties,
             Encoding.UTF8.GetBytes(message.Payload), cancellationToken);
     }
 }

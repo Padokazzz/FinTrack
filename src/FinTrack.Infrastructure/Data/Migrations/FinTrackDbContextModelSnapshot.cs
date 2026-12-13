@@ -1227,6 +1227,39 @@ namespace FinTrack.Infrastructure.Data.Migrations
                     b.ToTable("OutboxMessages");
                 });
 
+            modelBuilder.Entity("FinTrack.Infrastructure.Reports.CsvReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Failed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("CsvReports");
+                });
+
             modelBuilder.Entity("FinTrack.Domain.Entities.Account", b =>
                 {
                     b.HasOne("FinTrack.Domain.Entities.Account", null)
@@ -1548,6 +1581,15 @@ namespace FinTrack.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("FinTrack.Infrastructure.Messaging.OutboxMessage", b =>
+                {
+                    b.HasOne("FinTrack.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FinTrack.Infrastructure.Reports.CsvReport", b =>
                 {
                     b.HasOne("FinTrack.Domain.Entities.User", null)
                         .WithMany()

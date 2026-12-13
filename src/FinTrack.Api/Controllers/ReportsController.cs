@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
-using System.Text;
+using FinTrack.Application.Services;
 using FinTrack.Application.DTOs.Transactions;
 using FinTrack.Application.Interfaces.Repositories;
 using FinTrack.Application.Interfaces.Services;
@@ -30,33 +29,7 @@ public class ReportsController(
         [FromQuery, Range(2000, 2100)] int year,
         CancellationToken cancellationToken)
     {
-        var result = await transactions.GetFilteredAsync(
-            currentUser.UserId, new TransactionFilterRequest { Month = month, Year = year }, cancellationToken);
-        var csv = new StringBuilder("date,description,account,category,type,amount\r\n");
-
-        foreach (var transaction in result.Value)
-        {
-            csv.Append(transaction.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(',')
-                .Append(CsvCell(transaction.Description)).Append(',')
-                .Append(CsvCell(transaction.AccountName)).Append(',')
-                .Append(CsvCell(transaction.CategoryName)).Append(',')
-                .Append(transaction.Type).Append(',')
-                .Append(transaction.Amount.ToString("0.00", CultureInfo.InvariantCulture)).Append("\r\n");
-        }
-
-        return File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(),
-            "text/csv; charset=utf-8", $"fintrack-{year:D4}-{month:D2}.csv");
-    }
-
-    private static string CsvCell(string value)
-    {
-        var trimmed = value.TrimStart();
-        if (trimmed.StartsWith('=') || trimmed.StartsWith('+') || trimmed.StartsWith('-') ||
-            trimmed.StartsWith('@') || value.StartsWith('\t') || value.StartsWith('\r') || value.StartsWith('\n'))
-        {
-            value = "'" + value;
-        }
-
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
+        var content = await TransactionCsv.GenerateAsync(transactions, currentUser.UserId, month, year, cancellationToken);
+        return File(content, "text/csv; charset=utf-8", TransactionCsv.FileName(month, year));
     }
 }

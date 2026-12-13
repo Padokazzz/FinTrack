@@ -1,3 +1,9 @@
+using System.Diagnostics;
+using System.Text.Json;
+using FinTrack.Application.Events;
+using FinTrack.Infrastructure.Messaging;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using FinTrack.Application.Alerts;
 using FinTrack.Domain.Entities;
 using FinTrack.Infrastructure.Data;
@@ -8,8 +14,10 @@ using Microsoft.EntityFrameworkCore;
 namespace FinTrack.Infrastructure.Market;
 
 public class MarketAlerts(FinTrackDbContext db, TimeProvider clock, TimeZoneInfo timeZone,
-    PortfolioService portfolio, GoalService goals)
+    PortfolioService portfolio, GoalService goals, IConfiguration config, ILogger<MarketAlerts> logger)
 {
+    private readonly bool asyncNotifications = config.GetValue<bool>("RabbitMq:Enabled");
+
     private IQueryable<MarketAlert> Owned(Guid userId) => db.MarketAlerts.Where(x => x.UserId == userId);
 
     public async Task<object> ListAsync(Guid userId, CancellationToken ct)
@@ -163,8 +171,26 @@ public class MarketAlerts(FinTrackDbContext db, TimeProvider clock, TimeZoneInfo
 
     private void Record(MarketAlert alert, decimal? value, DateTimeOffset observedAt, DateTimeOffset now)
     {
-        if (value is { } metric && alert.Evaluate(metric, observedAt, now) is { } occurrence)
+        if (value is not { } metric || alert.Evaluate(metric, observedAt, now) is not { } occurrence)
+            return;
+
+        if (!asyncNotifications)
+        {
             db.MarketAlertOccurrences.Add(occurrence);
+            return;
+        }
+
+        var id = Guid.NewGuid();
+        var correlation = Activity.Current?.TraceId.ToString() ?? id.ToString("N");
+        var message = new AlertTriggered(id, correlation, alert.UserId, alert.Id, alert.Kind, alert.Symbol,
+            alert.Source, alert.AssetId, alert.GoalId, alert.Threshold, metric, observedAt, now);
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = id, UserId = alert.UserId, EventType = AlertTriggered.EventType, CorrelationId = correlation,
+            Payload = JsonSerializer.Serialize(message, JsonSerializerOptions.Web),
+            CreatedAt = now.UtcDateTime, NextAttemptAt = now.UtcDateTime
+        });
+        logger.LogDebug("Staged alert event {EventId} for correlation {CorrelationId}", id, correlation);
     }
 
     private static string Currency(string source) => source == "CoinCap" ? "USD" : "BRL";

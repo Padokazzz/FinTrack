@@ -84,16 +84,14 @@ public sealed class OutboxPublisher(
         var options = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
         await using var channel = await connection.CreateChannelAsync(options, cancellationToken);
 
-        var exchange = message.EventType switch
+        (string Exchange, Func<IChannel, CancellationToken, Task> Declare) route = message.EventType switch
         {
-            TransactionCreated.EventType => TransactionMessaging.Exchange,
-            ReportRequested.EventType => ReportMessaging.Exchange,
+            TransactionCreated.EventType => (TransactionMessaging.Exchange, TransactionMessaging.DeclareAsync),
+            ReportRequested.EventType => (ReportMessaging.Exchange, ReportMessaging.DeclareAsync),
+            AlertTriggered.EventType => (AlertMessaging.Exchange, AlertMessaging.DeclareAsync),
             _ => throw new InvalidOperationException($"Unknown outbox event type: {message.EventType}")
         };
-        if (message.EventType == ReportRequested.EventType)
-            await ReportMessaging.DeclareAsync(channel, cancellationToken);
-        else
-            await TransactionMessaging.DeclareAsync(channel, cancellationToken);
+        await route.Declare(channel, cancellationToken);
 
         var properties = new BasicProperties
         {
@@ -104,7 +102,7 @@ public sealed class OutboxPublisher(
             Persistent = true
         };
 
-        await channel.BasicPublishAsync(exchange, message.EventType, mandatory: true, properties,
+        await channel.BasicPublishAsync(route.Exchange, message.EventType, mandatory: true, properties,
             Encoding.UTF8.GetBytes(message.Payload), cancellationToken);
     }
 }

@@ -1,4 +1,5 @@
 using FinTrack.Domain.Entities;
+using FinTrack.Infrastructure.Reports;
 using FinTrack.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,6 +27,8 @@ public class FinTrackDbContext : DbContext
     public DbSet<Category> Categories => Set<Category>();
 
     public DbSet<Transaction> Transactions => Set<Transaction>();
+
+    public DbSet<CsvReport> CsvReports => Set<CsvReport>();
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
@@ -81,6 +84,12 @@ public class FinTrackDbContext : DbContext
         {
             entity.HasKey(x => x.UserId);
             entity.HasOne<User>().WithOne().HasForeignKey<SpendingBudget>(x => x.UserId);
+        });
+
+        modelBuilder.Entity<CsvReport>(entity =>
+        {
+            entity.HasOne<User>().WithMany().HasForeignKey(report => report.UserId);
+            entity.HasIndex(report => report.ExpiresAt);
         });
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(FinTrackDbContext).Assembly);

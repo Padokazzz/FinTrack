@@ -26,6 +26,7 @@ public static class DependencyInjectionExtensions
         services.AddDbContext<FinTrackDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        services.AddScoped<FinTrack.Infrastructure.Reports.CsvReportService>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         services.AddScoped<IUserRepository, UserRepository>();

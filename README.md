@@ -226,6 +226,12 @@ Para ver o fluxo, pare o worker com `docker compose stop worker`, crie um lança
 
 O worker e a API compartilham o banco no ambiente local. A configuração do piloto continua com seu processo de deploy atual.
 
+### Exportação CSV em segundo plano
+
+`POST /api/reports/csv-exports` recebe `month` e `year` e retorna `202 Accepted` com `reportId` e o cabeçalho `Location`. O pedido e o evento `report.requested.v1` são gravados na mesma transação. A exchange `fintrack.reports` encaminha o evento à fila durável `fintrack.csv.report-requested.v1`. Após esgotar as tentativas, o worker envia a mensagem à fila `fintrack.csv.report-requested.v1.dead` e marca o pedido como falho.
+
+O cliente consulta `GET /api/reports/csv-exports/{id}` e, após receber `ready`, baixa o resultado em `GET /api/reports/csv-exports/{id}/file`. A consulta e o download exigem autenticação e pertencimento do pedido. A geração usa os lançamentos disponíveis no momento em que o worker executa o pedido. O PostgreSQL guarda o CSV por até 24 horas para download, e o worker remove registros expirados a cada hora. Reentregas reutilizam o resultado armazenado. A rota síncrona `GET /api/reports/transactions.csv` continua disponível durante a transição.
+
 Para encerrar:
 
 ```bash

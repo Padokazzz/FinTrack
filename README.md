@@ -457,3 +457,17 @@ A redefinição encerra as sessões antigas, inclusive tokens de acesso já emit
 ---
 
 Desenvolvido por [Leonardo Padilha](https://www.leonardopadilha.com).
+
+## Conciliação antes de assinar o livro financeiro
+
+Em uma cópia isolada do PostgreSQL, configure a conexão do `psql` para um usuário de leitura e execute:
+
+```bash
+psql -X -f deploy/reconcile-ledger.sql
+```
+
+O script usa uma única transação somente leitura. Ele compara o saldo atual com o saldo inicial, receitas, despesas e as duas pontas das transferências. O cartão é conciliado pelo saldo contábil, em que compras reduzem o saldo. A consulta também sinaliza movimentos incompatíveis com o proprietário da conta. A saída contém apenas identificadores de conta e valores, e deve ficar restrita a quem opera a conciliação.
+
+Um saldo diferente pode vir de um ajuste manual legítimo. A API atual altera o saldo nesse fluxo sem guardar uma movimentação correspondente. Investigue cada diferença com extratos ou registros confiáveis antes de adotar o saldo atual como base. Uma saída vazia só mostra que os registros atuais fecham entre si.
+
+Para a próxima migration, registre ajustes como movimentos próprios na mesma transação da alteração de saldo. Assine apenas movimentos novos e os saldos conciliados que tenham uma base aprovada. Verifique as assinaturas de origem antes de editar, excluir, estornar ou processar uma recorrência, inclusive em caminhos que escrevem fora do fluxo HTTP. Valide exclusões e restaurações com um ponto de verificação guardado fora do banco.

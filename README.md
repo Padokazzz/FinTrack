@@ -490,3 +490,15 @@ Use CSV UTF-8, campos separados por vírgula, ponto decimal e datas ISO `AAAA-MM
 A ferramenta lê os movimentos em um snapshot somente leitura. Ela compara dia, valor e quantidade de ocorrências, inclusive quando movimentos diferentes têm o mesmo efeito líquido no saldo. Também confere os saldos de abertura e fechamento do extrato, o saldo atual do FinTrack e se a cobertura inclui todas as contas e movimentos. O código de saída é `0` sem achados, `1` com achados e `2` se a verificação falhar. Mantenha os CSVs e o JSON fora do Git.
 
 A conferência por data, valor e quantidade identifica diferenças contábeis, mas operações de mesmo dia e valor podem ser indistinguíveis. Use comprovantes para resolver esses casos e ajustes legados. Revise o resultado antes de aprovar uma base para assinatura.
+
+### Worker separado para o piloto
+
+O processo `FinTrack.Worker` pode rodar em uma máquina Docker já disponível, sem publicar portas. API e worker conectam ao mesmo RabbitMQ pelo endereço AMQPS do vhost. Para um piloto de baixo volume, o plano Little Lemur do CloudAMQP é uma opção de broker gratuito. O worker precisa de um host ligado para consumir eventos. O Render Free oferece Web Services que podem suspender por inatividade.
+
+1. Aplique primeiro as migrações EF por conexão direta do Neon, com uma role de migração. Valide em homologação antes de usar o banco do piloto. Para instalações existentes, use `deploy/async-runtime-grants.sql` para a role da API e `deploy/worker-role.sql` para uma role de login separada do worker.
+2. Na máquina do worker, copie `deploy/worker.env.example` para `.env.worker` e preencha a conexão PostgreSQL da role `fintrack_worker` e o endpoint `RabbitMq__Uri` com `amqps://`. Restrinja o arquivo ao operador da máquina. Configure o mesmo fuso horário usado pela API.
+3. Suba o worker com `docker compose -f compose.worker.yml up -d --build`. Confira os logs com `docker compose -f compose.worker.yml logs --tail=100 worker`. As três filas devem aparecer como ativas antes de ativar a publicação.
+4. No Render, configure `RabbitMq__Uri` via segredo e mantenha `RabbitMq__Enabled=false` até validar a conexão do worker e as quotas. Ligue a publicação e valide a geração de CSV e o consumo de alertas em uma conta de teste. Para recuar, desative `RabbitMq__Enabled` e mantenha as filas e o outbox para reconciliação.
+5. Acompanhe o uso do Neon e do broker. O CloudAMQP Little Lemur tem cotas de mensagens, conexões e filas. O worker usa o PostgreSQL existente e pode aumentar o consumo do Neon.
+
+[CloudAMQP Little Lemur](https://www.cloudamqp.com/plans/) · [Render Free](https://render.com/docs/free) · [Conexões no Neon](https://neon.com/docs/connect/connection-pooling)

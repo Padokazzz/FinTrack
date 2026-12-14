@@ -460,6 +460,8 @@ Desenvolvido por [Leonardo Padilha](https://www.leonardopadilha.com).
 
 ## Conciliação antes de assinar o livro financeiro
 
+A API confere automaticamente o saldo de todas as contas ao iniciar e a cada seis horas. A consulta é somente leitura e registra nos logs a quantidade de contas que exigem revisão, sem expor IDs, saldos ou valores. A checagem não bloqueia requisições nem altera dados. Para mudar o intervalo, configure `LedgerReconciliation__IntervalMinutes` (de 5 a 1.440 minutos). A verificação mede consistência interna a partir dos registros disponíveis no banco.
+
 Em uma cópia isolada do PostgreSQL, configure a conexão do `psql` para um usuário de leitura e execute:
 
 ```bash

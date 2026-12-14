@@ -17,6 +17,7 @@ COPY src/FinTrack.Domain/FinTrack.Domain.csproj src/FinTrack.Domain/
 COPY src/FinTrack.Infrastructure/FinTrack.Infrastructure.csproj src/FinTrack.Infrastructure/
 RUN dotnet restore src/FinTrack.Api/FinTrack.Api.csproj
 COPY src/ src/
+COPY deploy/ledger-discrepancies.sql deploy/
 RUN dotnet publish src/FinTrack.Api/FinTrack.Api.csproj -c Release -o /app/publish --no-restore -p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

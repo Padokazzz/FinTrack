@@ -23,4 +23,8 @@
     <ProjectReference Include="..\FinTrack.Infrastructure\FinTrack.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../deploy/ledger-discrepancies.sql" LogicalName="LedgerDiscrepancies.sql" />
+  </ItemGroup>
+
 </Project>

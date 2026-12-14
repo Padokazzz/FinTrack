@@ -172,6 +172,7 @@ builder.Services.AddScoped<FinTrack.Infrastructure.Journal.JournalService>();
 builder.Services.AddScoped<FinTrack.Infrastructure.Goals.GoalService>();
 builder.Services.AddHostedService<MarketWorker>();
 builder.Services.AddHostedService<PersonalAlertWorker>();
+builder.Services.AddHostedService<LedgerReconciliationWorker>();
 builder.Services.AddScoped<RefreshSessionService>();
 builder.Services.AddScoped<PrivacyService>();
 builder.Services.AddScoped<FinTrack.Infrastructure.Social.ProfileService>();

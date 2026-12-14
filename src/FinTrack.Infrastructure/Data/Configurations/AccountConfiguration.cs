@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Accounts;
 using FinTrack.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -13,6 +14,7 @@ public class AccountConfiguration : IEntityTypeConfiguration<Account>
         builder.HasKey(account => account.Id);
 
         builder.Property<uint>("xmin").IsRowVersion();
+        builder.Property<byte[]?>(AccountBalanceIntegrity.SignatureProperty);
 
         builder.Property(account => account.Name)
             .IsRequired()

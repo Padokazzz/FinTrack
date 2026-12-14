@@ -1,0 +1,7 @@
+\set ON_ERROR_STOP on
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+\ir ledger-discrepancies.sql
+
+
+COMMIT;

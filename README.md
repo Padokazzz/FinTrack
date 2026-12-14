@@ -457,3 +457,36 @@ A redefinição encerra as sessões antigas, inclusive tokens de acesso já emit
 ---
 
 Desenvolvido por [Leonardo Padilha](https://www.leonardopadilha.com).
+
+## Conciliação antes de assinar o livro financeiro
+
+A API confere automaticamente o saldo de todas as contas ao iniciar e a cada seis horas. A verificação registra nos logs apenas contagens, sem expor IDs, saldos ou valores. Ao aplicar a migração de assinatura de saldo, a API assina em lotes de até 250 as contas legadas cujo saldo fecha, usando um snapshot consistente. O saldo permanece igual. Contas divergentes continuam aguardando revisão. Novas contas recebem a assinatura na criação e alterações normais verificam a assinatura anterior antes de salvar um novo saldo. Para mudar o intervalo, configure `LedgerReconciliation__IntervalMinutes` (de 5 a 1.440 minutos). A verificação mede consistência interna a partir dos registros disponíveis no banco.
+
+Em uma cópia isolada do PostgreSQL, configure a conexão do `psql` para um usuário de leitura e execute:
+
+```bash
+psql -X -f deploy/reconcile-ledger.sql
+```
+
+O script usa uma única transação somente leitura. Ele compara o saldo atual com o saldo inicial, receitas, despesas e as duas pontas das transferências. O cartão é conciliado pelo saldo contábil, em que compras reduzem o saldo. A consulta também sinaliza movimentos incompatíveis com o proprietário da conta. A saída contém apenas identificadores de conta e valores, e deve ficar restrita a quem opera a conciliação.
+
+Um saldo diferente pode vir de um ajuste manual legítimo. A API atual altera o saldo nesse fluxo sem guardar uma movimentação correspondente. Investigue cada diferença com extratos ou registros confiáveis antes de adotar o saldo atual como base. Uma saída vazia só mostra que os registros atuais fecham entre si.
+
+A API deriva a chave de assinatura dos saldos a partir de `HistoryIntegrity__Key`, já utilizada para o histórico de amortizações, com um domínio criptográfico distinto. Guarde a chave no gerenciador de segredos, preserve-a entre deploys e aplique a migração antes de iniciar a API. A assinatura vincula a conta, o proprietário e os saldos inicial e atual. Uma movimentação normal verifica o saldo assinado antes de alterá-lo. Ajustes manuais legítimos podem aparecer na conciliação mesmo quando a assinatura do saldo é válida. A assinatura desta etapa cobre o saldo da conta. Assinar cada lançamento e detectar exclusões, remoção de assinaturas ou restauração de um estado antigo requerem controles adicionais, inclusive um ponto de verificação externo.
+
+### Conferir o histórico com extratos externos
+
+Em uma cópia isolada, configure a conexão do PostgreSQL por `PGSERVICE` ou pelas variáveis do `psql`. Com Python 3 e `psql` instalados, execute:
+
+```bash
+python3 deploy/verify-ledger-history.py periodos.csv movimentos.csv > conciliacao.json
+```
+
+Use CSV UTF-8, campos separados por vírgula, ponto decimal e datas ISO `AAAA-MM-DD`.
+
+- `periodos.csv` tem o cabeçalho `account_id,start,end,opening_balance,closing_balance`. Informe um intervalo inclusivo por conta, o saldo imediatamente anterior ao primeiro dia e o saldo no fim do último dia. Para conferir o histórico completo, cubra todos os movimentos de cada conta e concilie até uma data de corte comum.
+- `movimentos.csv` tem o cabeçalho `account_id,date,amount`. Use o UUID da conta no FinTrack, uma linha por movimento e sinal positivo para entradas e negativo para saídas. Inclua as duas pontas das transferências nas contas correspondentes. Para cartão, converta o saldo devedor para negativo e as compras para saídas. As datas do FinTrack são comparadas em UTC. Normalize a data efetiva do extrato antes de executar.
+
+A ferramenta lê os movimentos em um snapshot somente leitura. Ela compara dia, valor e quantidade de ocorrências, inclusive quando movimentos diferentes têm o mesmo efeito líquido no saldo. Também confere os saldos de abertura e fechamento do extrato, o saldo atual do FinTrack e se a cobertura inclui todas as contas e movimentos. O código de saída é `0` sem achados, `1` com achados e `2` se a verificação falhar. Mantenha os CSVs e o JSON fora do Git.
+
+A conferência por data, valor e quantidade identifica diferenças contábeis, mas operações de mesmo dia e valor podem ser indistinguíveis. Use comprovantes para resolver esses casos e ajustes legados. Revise o resultado antes de aprovar uma base para assinatura.

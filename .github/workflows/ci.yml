@@ -27,7 +27,7 @@ jobs:
       - name: Test concurrent worker deliveries against PostgreSQL
         env:
           FINTRACK_WORKER_TEST_DATABASE: Host=127.0.0.1;Port=5432;Database=fintrack_db;Username=fintrack_user;Password=CHANGE_THIS_LOCAL_POSTGRES_PASSWORD
-        run: dotnet test --configuration Release --no-build --filter "FullyQualifiedName~TransactionExperienceTests|FullyQualifiedName~AlertNotificationTests"
+        run: dotnet test --configuration Release --no-build --filter "FullyQualifiedName~TransactionExperienceTests|FullyQualifiedName~AlertNotificationTests|FullyQualifiedName~AccountBalanceIntegrityTests"
       - name: Run HTTP integration tests
         run: python3 -m unittest discover -s tests/integration -v
       - name: Show container logs

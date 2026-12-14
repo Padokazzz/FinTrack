@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Accounts;
 using FinTrack.Application.Interfaces.Repositories;
 using FinTrack.Application.Interfaces.Security;
 using FinTrack.Infrastructure.Authentication;
@@ -23,8 +24,12 @@ public static class DependencyInjectionExtensions
             connectionString = PostgresConnection.FromUrl(databaseUrl);
         }
 
-        services.AddDbContext<FinTrackDbContext>(options =>
-            options.UseNpgsql(connectionString));
+        services.AddDbContext<FinTrackDbContext>((provider, options) =>
+        {
+            options.UseNpgsql(connectionString);
+            if (provider.GetService<ProtectAccountBalances>() is { } protection)
+                options.AddInterceptors(protection);
+        });
 
         services.AddScoped<FinTrack.Infrastructure.Reports.CsvReportService>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

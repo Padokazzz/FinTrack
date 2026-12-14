@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using FinTrack.Infrastructure.Recurrences;
+using FinTrack.Infrastructure.Accounts;
 using FinTrack.Application.Common;
 
 namespace FinTrack.Api.Middlewares;
@@ -29,6 +30,11 @@ public class ExceptionHandlingMiddleware
         catch (UnauthorizedAccessException exception)
         {
             await HandleExceptionAsync(context, exception, HttpStatusCode.Unauthorized);
+        }
+        catch (AccountBalanceIntegrityException exception)
+        {
+            _logger.LogWarning("Account balance integrity check blocked a write.");
+            await HandleExceptionAsync(context, exception, HttpStatusCode.Conflict, code: "account_balance_integrity_failed");
         }
         catch (AmortizationIntegrityException exception)
         {

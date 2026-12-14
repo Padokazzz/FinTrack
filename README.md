@@ -460,7 +460,7 @@ Desenvolvido por [Leonardo Padilha](https://www.leonardopadilha.com).
 
 ## Conciliação antes de assinar o livro financeiro
 
-A API confere automaticamente o saldo de todas as contas ao iniciar e a cada seis horas. A consulta é somente leitura e registra nos logs a quantidade de contas que exigem revisão, sem expor IDs, saldos ou valores. A checagem não bloqueia requisições nem altera dados. Para mudar o intervalo, configure `LedgerReconciliation__IntervalMinutes` (de 5 a 1.440 minutos). A verificação mede consistência interna a partir dos registros disponíveis no banco.
+A API confere automaticamente o saldo de todas as contas ao iniciar e a cada seis horas. A verificação registra nos logs apenas contagens, sem expor IDs, saldos ou valores. Ao aplicar a migração de assinatura de saldo, a API assina em lotes de até 250 as contas legadas cujo saldo fecha, usando um snapshot consistente. O saldo permanece igual. Contas divergentes continuam aguardando revisão. Novas contas recebem a assinatura na criação e alterações normais verificam a assinatura anterior antes de salvar um novo saldo. Para mudar o intervalo, configure `LedgerReconciliation__IntervalMinutes` (de 5 a 1.440 minutos). A verificação mede consistência interna a partir dos registros disponíveis no banco.
 
 Em uma cópia isolada do PostgreSQL, configure a conexão do `psql` para um usuário de leitura e execute:
 
@@ -472,7 +472,7 @@ O script usa uma única transação somente leitura. Ele compara o saldo atual c
 
 Um saldo diferente pode vir de um ajuste manual legítimo. A API atual altera o saldo nesse fluxo sem guardar uma movimentação correspondente. Investigue cada diferença com extratos ou registros confiáveis antes de adotar o saldo atual como base. Uma saída vazia só mostra que os registros atuais fecham entre si.
 
-Para a próxima migration, registre ajustes como movimentos próprios na mesma transação da alteração de saldo. Assine apenas movimentos novos e os saldos conciliados que tenham uma base aprovada. Verifique as assinaturas de origem antes de editar, excluir, estornar ou processar uma recorrência, inclusive em caminhos que escrevem fora do fluxo HTTP. Valide exclusões e restaurações com um ponto de verificação guardado fora do banco.
+A API deriva a chave de assinatura dos saldos a partir de `HistoryIntegrity__Key`, já utilizada para o histórico de amortizações, com um domínio criptográfico distinto. Guarde a chave no gerenciador de segredos, preserve-a entre deploys e aplique a migração antes de iniciar a API. A assinatura vincula a conta, o proprietário e os saldos inicial e atual. Uma movimentação normal verifica o saldo assinado antes de alterá-lo. Ajustes manuais legítimos podem aparecer na conciliação mesmo quando a assinatura do saldo é válida. A assinatura desta etapa cobre o saldo da conta. Assinar cada lançamento e detectar exclusões, remoção de assinaturas ou restauração de um estado antigo requerem controles adicionais, inclusive um ponto de verificação externo.
 
 ### Conferir o histórico com extratos externos
 

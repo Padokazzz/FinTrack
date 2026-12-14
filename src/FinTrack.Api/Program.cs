@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Accounts;
 using FinTrack.Infrastructure.Market;
 using System.Net;
 using System.Security.Claims;
@@ -60,6 +61,8 @@ var historyKeyBytes = new byte[32];
 if (historyKey is null || !Convert.TryFromBase64String(historyKey, historyKeyBytes, out var historyKeySize) || historyKeySize != 32)
     throw new InvalidOperationException("Configure HistoryIntegrity__Key as a base64-encoded 32-byte secret.");
 builder.Services.AddSingleton(new AmortizationIntegrity(historyKeyBytes));
+builder.Services.AddSingleton(new AccountBalanceIntegrity(historyKeyBytes));
+builder.Services.AddSingleton<ProtectAccountBalances>();
 
 var emailVerification = builder.Configuration.GetSection("EmailVerification").Get<EmailVerificationSettings>() ?? new();
 if (emailVerification.InactiveDays < 1 || emailVerification.VerifyEveryDays is < 1 or > 365 ||

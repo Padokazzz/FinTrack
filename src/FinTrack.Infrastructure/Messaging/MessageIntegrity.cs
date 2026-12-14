@@ -27,7 +27,8 @@ public sealed class MessageIntegrity
     public byte[] SignMessage(Guid id, string type, string correlation, ReadOnlySpan<byte> payload, Guid? owner = null)
     {
         using var document = JsonDocument.Parse(payload.ToArray());
-        if (owner is { } expected && (!document.RootElement.TryGetProperty("userId", out var rawOwner)
+        if (owner is { } expected && (document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("userId", out var rawOwner)
             || rawOwner.ValueKind != JsonValueKind.String || !rawOwner.TryGetGuid(out var idByPayload) || idByPayload != expected))
             throw new JsonException("The event owner does not match the stored owner.");
 

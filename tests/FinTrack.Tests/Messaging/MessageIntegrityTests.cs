@@ -25,5 +25,7 @@ public sealed class MessageIntegrityTests
         Assert.False(MessageIntegrity.Matches(null, signature));
         Assert.Throws<JsonException>(() =>
             signer.SignMessage(id, "event.v1", "trace", """{"name":"João","amount":42.5}"""u8, Guid.NewGuid()));
+        Assert.Throws<JsonException>(() =>
+            signer.SignMessage(id, "event.v1", "trace", "[]"u8, Guid.NewGuid()));
     }
 }

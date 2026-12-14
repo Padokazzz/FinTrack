@@ -8,5 +8,6 @@ public sealed class CsvReport
     public int Year { get; init; }
     public DateTime ExpiresAt { get; init; }
     public byte[]? Content { get; set; }
+    public byte[]? Signature { get; set; }
     public bool Failed { get; set; }
 }

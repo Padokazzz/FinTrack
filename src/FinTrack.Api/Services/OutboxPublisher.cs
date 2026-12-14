@@ -8,7 +8,7 @@ using RabbitMQ.Client;
 namespace FinTrack.Api.Services;
 
 public sealed class OutboxPublisher(
-    IServiceScopeFactory scopeFactory, ConnectionFactory connectionFactory, ILogger<OutboxPublisher> logger)
+    IServiceScopeFactory scopeFactory, ConnectionFactory connectionFactory, ILogger<OutboxPublisher> logger, MessageIntegrity integrity)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -41,7 +41,7 @@ public sealed class OutboxPublisher(
 
         var rows = await db.OutboxMessages.FromSqlInterpolated($"""
             SELECT * FROM "OutboxMessages"
-            WHERE "ProcessedAt" IS NULL AND "NextAttemptAt" <= {DateTime.UtcNow}
+            WHERE "ProcessedAt" IS NULL AND "RejectedAt" IS NULL AND "NextAttemptAt" <= {DateTime.UtcNow}
             ORDER BY "NextAttemptAt", "CreatedAt", "Id"
             LIMIT 1 FOR UPDATE SKIP LOCKED
             """).ToListAsync(stoppingToken);
@@ -54,8 +54,17 @@ public sealed class OutboxPublisher(
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            await PublishAsync(message, timeout.Token);
-            message.ProcessedAt = DateTime.UtcNow;
+            var payload = Encoding.UTF8.GetBytes(message.Payload);
+            if (HasValidSignature(message, payload))
+            {
+                await PublishAsync(message, payload, timeout.Token);
+                message.ProcessedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                message.RejectedAt = DateTime.UtcNow;
+                logger.LogError("Rejected unsigned or modified outbox event {EventId}", message.Id);
+            }
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
@@ -78,7 +87,23 @@ public sealed class OutboxPublisher(
         return true;
     }
 
-    private async Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken)
+    private bool HasValidSignature(OutboxMessage message, byte[] payload)
+    {
+        if (message.Signature is null)
+            return false;
+
+        try
+        {
+            return MessageIntegrity.Matches(message.Signature,
+                integrity.SignMessage(message.Id, message.EventType, message.CorrelationId, payload, message.UserId));
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or FormatException)
+        {
+            return false;
+        }
+    }
+
+    private async Task PublishAsync(OutboxMessage message, byte[] payload, CancellationToken cancellationToken)
     {
         await using var connection = await connectionFactory.CreateConnectionAsync(cancellationToken);
         var options = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
@@ -99,10 +124,11 @@ public sealed class OutboxPublisher(
             MessageId = message.Id.ToString(),
             CorrelationId = message.CorrelationId,
             Type = message.EventType,
+            Headers = new Dictionary<string, object?> { [MessageIntegrity.Header] = message.Signature },
             Persistent = true
         };
 
         await channel.BasicPublishAsync(route.Exchange, message.EventType, mandatory: true, properties,
-            Encoding.UTF8.GetBytes(message.Payload), cancellationToken);
+            payload, cancellationToken);
     }
 }

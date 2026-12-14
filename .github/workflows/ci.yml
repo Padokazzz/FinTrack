@@ -22,6 +22,9 @@ jobs:
       - run: dotnet test --configuration Release --no-build
       - name: Start the local integration stack
         run: |
+          export MESSAGING_INTEGRITY_KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$MESSAGING_INTEGRITY_KEY"
+          echo "MESSAGING_INTEGRITY_KEY=$MESSAGING_INTEGRITY_KEY" >> "$GITHUB_ENV"
           docker compose up --detach --build
           curl --retry 30 --retry-delay 1 --retry-all-errors --fail --silent http://127.0.0.1:8080/health
       - name: Test concurrent worker deliveries against PostgreSQL

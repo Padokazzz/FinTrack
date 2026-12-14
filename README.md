@@ -169,6 +169,7 @@ Na raiz do repositório:
 
 ```bash
 cp .env.example .env
+export MESSAGING_INTEGRITY_KEY="$(openssl rand -base64 32)"
 docker compose up --build
 ```
 
@@ -237,6 +238,14 @@ O cliente consulta `GET /api/reports/csv-exports/{id}` e, após receber `ready`,
 O avaliador de mercado e o `PersonalAlertWorker` detectam cruzamentos de preço, variação, concentração por moeda, progresso de meta e prazo. Com `RabbitMq__Enabled=true`, gravam `alert.triggered.v1` no outbox junto com o novo estado da regra. O publicador encaminha o evento pela exchange `fintrack.alerts`. O `FinTrack.Worker` consome a fila `fintrack.notifications.alert-triggered.v1` e registra a ocorrência no histórico existente em `GET /api/market/alerts`.
 
 A regra continua sendo rearmada quando o indicador cruza o limiar no sentido oposto. O histórico recebe uma notificação por regra e por dia no fuso `Recurrences:TimeZone`. A gravação bloqueia a regra no PostgreSQL durante a checagem de duplicatas, inclusive quando duas entregas chegam juntas. O consumidor usa a política de retentativas do worker e encaminha falhas definitivas a `fintrack.notifications.alert-triggered.v1.dead`. Com RabbitMQ desabilitado, a avaliação continua gravando o histórico diretamente.
+
+### Integridade dos eventos e arquivos
+
+API e worker usam a mesma chave secreta de HMAC-SHA256, mantida fora do banco e do RabbitMQ. Para conservar a chave local entre sessões, guarde-a em `MESSAGING_INTEGRITY_KEY` no `.env` ignorado pelo Git. Em outros ambientes, injete `MessagingIntegrity__Key` pelo gerenciador de segredos. Use uma chave por ambiente.
+
+As novas linhas do outbox são assinadas no momento da gravação. O publicador rejeita e marca com `RejectedAt` linhas sem assinatura válida. O consumidor verifica a assinatura no RabbitMQ antes de interpretar o evento. O download também verifica o HMAC do arquivo, que inclui proprietário, pedido, período e expiração.
+
+Antes de atualizar um ambiente que já usa RabbitMQ, esvazie o outbox e as filas com a versão antiga. Pedidos ou eventos antigos sem assinatura precisam ser solicitados de novo ou reconciliados a partir da origem. Uma troca direta de chave também invalida filas, outbox pendente e CSVs assinados com a chave anterior. Faça a rotação após esvaziar as filas e expirar os relatórios ativos. O HMAC detecta modificações nas partes assinadas. Exclusões de linhas, restauração de dados antigos e quem tem acesso à chave exigem outros controles.
 
 Para encerrar:
 

@@ -1211,8 +1211,14 @@ namespace FinTrack.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("ProcessedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("RetryCount")
                         .HasColumnType("integer");
+
+                    b.Property<byte[]>("Signature")
+                        .HasColumnType("bytea");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -1222,7 +1228,7 @@ namespace FinTrack.Infrastructure.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.HasIndex("NextAttemptAt", "CreatedAt", "Id")
-                        .HasFilter("\"ProcessedAt\" IS NULL");
+                        .HasFilter("\"ProcessedAt\" IS NULL AND \"RejectedAt\" IS NULL");
 
                     b.ToTable("OutboxMessages");
                 });
@@ -1244,6 +1250,9 @@ namespace FinTrack.Infrastructure.Data.Migrations
 
                     b.Property<int>("Month")
                         .HasColumnType("integer");
+
+                    b.Property<byte[]>("Signature")
+                        .HasColumnType("bytea");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");

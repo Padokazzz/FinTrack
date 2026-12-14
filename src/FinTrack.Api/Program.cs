@@ -262,6 +262,8 @@ if (rabbitMqEnabled)
 }
 
 var app = builder.Build();
+if (rabbitMqEnabled && !app.Services.GetRequiredService<MessageIntegrity>().Enabled)
+    throw new InvalidOperationException("Configure MessagingIntegrity:Key to enable RabbitMQ.");
 
 if (builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {

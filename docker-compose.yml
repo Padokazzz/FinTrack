@@ -45,6 +45,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
       RabbitMq__Enabled: "true"
+      MessagingIntegrity__Key: ${MESSAGING_INTEGRITY_KEY:?Generate MESSAGING_INTEGRITY_KEY with openssl rand -base64 32}
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-fintrack}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-CHANGE_THIS_LOCAL_RABBITMQ_PASSWORD}
@@ -69,6 +70,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      MessagingIntegrity__Key: ${MESSAGING_INTEGRITY_KEY:?Generate MESSAGING_INTEGRITY_KEY with openssl rand -base64 32}
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: ${RABBITMQ_USER:-fintrack}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:-CHANGE_THIS_LOCAL_RABBITMQ_PASSWORD}

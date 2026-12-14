@@ -21,4 +21,7 @@ builder.Services.AddScoped<AlertNotifications>();
 builder.Services.AddHostedService<AlertTriggeredConsumer>();
 builder.Services.AddHostedService<ExpiredReportsCleanup>();
 
-await builder.Build().RunAsync();
+using var host = builder.Build();
+if (!host.Services.GetRequiredService<MessageIntegrity>().Enabled)
+    throw new InvalidOperationException("Configure MessagingIntegrity:Key before starting the worker.");
+await host.RunAsync();

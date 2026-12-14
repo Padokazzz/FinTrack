@@ -11,7 +11,7 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
     {
         builder.Property(message => message.Payload).HasColumnType("jsonb");
         builder.HasIndex(message => new { message.NextAttemptAt, message.CreatedAt, message.Id })
-            .HasFilter("\"ProcessedAt\" IS NULL");
+            .HasFilter("\"ProcessedAt\" IS NULL AND \"RejectedAt\" IS NULL");
         builder.HasOne<User>().WithMany().HasForeignKey(message => message.UserId)
             .OnDelete(DeleteBehavior.Cascade);
     }

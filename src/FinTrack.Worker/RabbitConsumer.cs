@@ -1,3 +1,4 @@
+using FinTrack.Infrastructure.Messaging;
 using System.Text.Json;
 using FinTrack.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -111,9 +112,18 @@ internal abstract class RabbitConsumer<T>(
         T message;
         try
         {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var integrity = scope.ServiceProvider.GetRequiredService<MessageIntegrity>();
+            var properties = delivery.BasicProperties;
+            if (!Guid.TryParse(properties.MessageId, out var id) || properties.Type is not { } type
+                || properties.CorrelationId is not { } correlation || properties.Headers is not { } headers
+                || !headers.TryGetValue(MessageIntegrity.Header, out var signature) || signature is not byte[] bytes
+                || !MessageIntegrity.Matches(bytes, integrity.SignMessage(id, type, correlation, delivery.Body.Span)))
+                throw new JsonException("The event signature is missing or invalid.");
+
             message = ReadMessage(delivery);
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or FormatException)
         {
             logger.LogWarning(exception, "Invalid event {EventId} for correlation {CorrelationId}",
                 delivery.BasicProperties.MessageId, delivery.BasicProperties.CorrelationId);

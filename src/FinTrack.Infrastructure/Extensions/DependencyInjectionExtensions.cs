@@ -2,6 +2,7 @@ using FinTrack.Application.Interfaces.Repositories;
 using FinTrack.Application.Interfaces.Security;
 using FinTrack.Infrastructure.Authentication;
 using FinTrack.Infrastructure.Data;
+using FinTrack.Infrastructure.Messaging;
 using FinTrack.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -23,8 +24,10 @@ public static class DependencyInjectionExtensions
             connectionString = PostgresConnection.FromUrl(databaseUrl);
         }
 
-        services.AddDbContext<FinTrackDbContext>(options =>
-            options.UseNpgsql(connectionString));
+        services.AddSingleton<MessageIntegrity>();
+        services.AddSingleton<SignOutboxMessages>();
+        services.AddDbContext<FinTrackDbContext>((provider, options) =>
+            options.UseNpgsql(connectionString).AddInterceptors(provider.GetRequiredService<SignOutboxMessages>()));
 
         services.AddScoped<FinTrack.Infrastructure.Reports.CsvReportService>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

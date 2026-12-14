@@ -46,7 +46,7 @@ public sealed class CsvExportsController(CsvReportService reports, FinTrackDbCon
             && report.UserId == currentUser.UserId && report.ExpiresAt > DateTime.UtcNow, ct);
         if (report is null)
             return NotFound();
-        if (report.Content is null)
+        if (report.Content is null || !reports.HasValidFile(report))
             return Conflict();
 
         return File(report.Content, "text/csv; charset=utf-8", TransactionCsv.FileName(report.Month, report.Year));

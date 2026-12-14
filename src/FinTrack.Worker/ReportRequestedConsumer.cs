@@ -18,7 +18,7 @@ internal sealed class ReportRequestedConsumer(
 
     protected override async Task ProcessAsync(IServiceProvider services, ReportRequested message, CancellationToken ct)
     {
-        await services.GetRequiredService<CsvReportService>().GenerateAsync(message.ReportId, ct);
+        await services.GetRequiredService<CsvReportService>().GenerateAsync(message, ct);
         logger.LogInformation("Processed CSV request {EventId} for correlation {CorrelationId}", message.EventId, message.CorrelationId);
     }
 

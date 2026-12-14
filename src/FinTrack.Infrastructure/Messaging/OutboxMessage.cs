@@ -7,6 +7,8 @@ public sealed class OutboxMessage
     public string EventType { get; init; } = null!;
     public string CorrelationId { get; init; } = null!;
     public string Payload { get; init; } = null!;
+    public byte[]? Signature { get; set; }
+    public DateTime? RejectedAt { get; set; }
     public DateTime CreatedAt { get; init; }
     public DateTime? ProcessedAt { get; set; }
     public DateTime NextAttemptAt { get; set; }

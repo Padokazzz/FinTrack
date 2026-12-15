@@ -1,0 +1,10 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: src/FinTrack.Worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: .env.worker
+        format: raw

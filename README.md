@@ -224,7 +224,7 @@ O consumidor confirma a entrega (ACK) após o commit. Cada tentativa tem até ci
 
 Para ver o fluxo, pare o worker com `docker compose stop worker`, crie um lançamento de uma conta de teste e confira a fila no painel. Inicie o consumidor com `docker compose start worker` e consulte o histórico de XP. Para rodar o teste xUnit de reentrega concorrente, aponte `FINTRACK_WORKER_TEST_DATABASE` para um PostgreSQL de teste com as migrações aplicadas e execute `dotnet test FinTrack.slnx --filter ConcurrentDeliveryOfSameEventCreditsXpOnce`.
 
-O worker e a API compartilham o banco no ambiente local. A configuração do piloto continua com seu processo de deploy atual.
+No piloto, a API roda no Render e o worker roda em uma VM na Oracle Cloud. Os dois compartilham o PostgreSQL no Neon e usam o mesmo vhost RabbitMQ no CloudAMQP.
 
 ### Exportação CSV em segundo plano
 
@@ -295,7 +295,10 @@ A suíte HTTP também cobre carteira, mercado, metas, diário, missões e perfis
 | Transferências | `GET, POST /api/transfers` e `GET, DELETE /api/transfers/{id}` |
 | Saldo total | `GET /api/summaries/overall-balance` |
 | Relatório por categoria | `GET /api/reports/categories?month={month}&year={year}&type={type}` |
-| Exportação mensal | `GET /api/reports/transactions.csv?month={month}&year={year}` |
+| Solicitar exportação mensal assíncrona | `POST /api/reports/csv-exports` |
+| Consultar estado da exportação | `GET /api/reports/csv-exports/{id}` |
+| Baixar o CSV gerado | `GET /api/reports/csv-exports/{id}/file` |
+| Exportação mensal síncrona | `GET /api/reports/transactions.csv?month={month}&year={year}` |
 | Carteira e evolução | `GET /api/investments/portfolio` e `GET /api/investments/portfolio/history` |
 | Cotações, catálogo e comparação compartilhados | `GET /api/market/public-quotes`, `GET /api/market/catalog` e `GET /api/market/comparison-history` |
 | Séries, variações e favoritos | `GET /api/market`, `GET /api/market/series` e `GET, PUT, DELETE /api/market/favorites` |
@@ -403,16 +406,22 @@ A imagem do piloto serve o React e `/api` na mesma origem. Use revisões compat�
 A partir do diretório que contém `fintrack-api` e `fintrack-web`:
 
 ```bash
+api_ref=1085b21
+web_ref=7796178
+image="ghcr.io/padokazzz/fintrack-pilot:api-${api_ref}-web-${web_ref}"
+api_src=$(mktemp -d)
 web_src=$(mktemp -d)
-git -C fintrack-web archive HEAD | tar -x -C "$web_src"
+git -C fintrack-api archive "$api_ref" | tar -x -C "$api_src"
+git -C fintrack-web archive "$web_ref" | tar -x -C "$web_src"
 docker buildx build --platform linux/amd64 --load \
   --build-context fintrack-web="$web_src" \
   --build-arg VITE_PRIVACY_CONTROLLER="NOME DO RESPONSÁVEL" \
   --build-arg VITE_PRIVACY_CONTACT="CONTATO DE PRIVACIDADE" \
-  -f fintrack-api/Dockerfile.pilot -t ghcr.io/padokazzz/fintrack-pilot:0.3.0 fintrack-api
+  -f "$api_src/Dockerfile.pilot" -t "$image" "$api_src"
+docker push "$image"
 ```
 
-Os argumentos de build são informações públicas. Publique a imagem no GHCR e aponte o serviço do Render para a tag publicada. Configure a porta 8080 e o health check `/health`. Defina `AllowedHosts`, `ReverseProxy__EnforcesHttps=true`, `Database__ApplyMigrationsOnStartup=false`, as variáveis JWT, a chave HMAC e o remetente de verificação.
+Os commits do exemplo correspondem à imagem usada para validar a exportação assíncrona. Para um novo deploy, atualize as duas referências conforme a versão desejada. Os argumentos de build são informações públicas. Depois de publicar a imagem no GHCR, atualize a referência do serviço no Render para a nova tag. O merge na `main` por si só não atualiza um serviço que usa uma imagem pré-compilada. Configure a porta 8080 e o health check `/health`. Defina `AllowedHosts`, `ReverseProxy__EnforcesHttps=true`, `Database__ApplyMigrationsOnStartup=false`, as variáveis JWT, a chave HMAC e o remetente de verificação.
 
 Em produção, a API usa o papel `fintrack_runtime`. Ao introduzir tabelas, conceda apenas os privilégios exigidos pela aplicação. Em um banco novo, conceda também `SELECT`, `INSERT` e `UPDATE` na tabela `"RecurrenceAmortizations"`. O script de provisionamento inclui essas permissões para instalações novas. A migração `ExpandMarketAlerts` também concede essas permissões quando o papel já existe.
 
@@ -498,7 +507,7 @@ O processo `FinTrack.Worker` pode rodar em uma máquina Docker já disponível, 
 1. Aplique primeiro as migrações EF por conexão direta do Neon, com uma role de migração. Valide em homologação antes de usar o banco do piloto. Para instalações existentes, use `deploy/async-runtime-grants.sql` para a role da API e `deploy/worker-role.sql` para uma role de login separada do worker.
 2. Na máquina do worker, copie `deploy/worker.env.example` para `.env.worker` e preencha a conexão PostgreSQL da role `fintrack_worker` e o endpoint `RabbitMq__Uri` com `amqps://`. Restrinja o arquivo ao operador da máquina. Configure o mesmo fuso horário usado pela API.
 3. Suba o worker com `docker compose -f compose.worker.yml up -d --build`. Confira os logs com `docker compose -f compose.worker.yml logs --tail=100 worker`. As três filas devem aparecer como ativas antes de ativar a publicação.
-4. No Render, configure `RabbitMq__Uri` via segredo e mantenha `RabbitMq__Enabled=false` até validar a conexão do worker e as quotas. Ligue a publicação e valide a geração de CSV e o consumo de alertas em uma conta de teste. Para recuar, desative `RabbitMq__Enabled` e mantenha as filas e o outbox para reconciliação.
+4. No Render, configure `RabbitMq__Uri` via segredo e mantenha `RabbitMq__Enabled=false` até validar a conexão do worker e as quotas. Ligue a publicação e solicite um CSV em uma conta de teste. Confira o HTTP `202`, a mudança de estado para `ready`, o download e a mensagem `Processed CSV request` no log do worker. Teste as filas de alertas e gamificação separadamente. Para recuar, desative `RabbitMq__Enabled` e mantenha as filas e o outbox para reconciliação.
 5. Acompanhe o uso do Neon e do broker. O CloudAMQP Little Lemur tem cotas de mensagens, conexões e filas. O worker usa o PostgreSQL existente e pode aumentar o consumo do Neon.
 
 [CloudAMQP Little Lemur](https://www.cloudamqp.com/plans/) · [Render Free](https://render.com/docs/free) · [Conexões no Neon](https://neon.com/docs/connect/connection-pooling)

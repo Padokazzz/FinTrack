@@ -6,10 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace FinTrack.Worker;
 
 internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, NotificationFeatures features,
-    TimeProvider clock, TimeZoneInfo zone, IConfiguration configuration, WebPushTransport transport,
+    TimeProvider clock, TimeZoneInfo zone, IConfiguration configuration, IWebPushTransport transport,
     ILogger<PendingPushDeliveryProcessor> logger) : BackgroundService
 {
-    private const int MaxAttempts = 5;
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
     private static readonly TimeSpan CircuitCooldown = TimeSpan.FromMinutes(15);
     private DateTimeOffset suspendedUntil;
@@ -51,7 +50,7 @@ internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, 
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task ProcessAsync(FinTrackDbContext db, NotificationDeliveryLeases leases, DeliveryLease lease, CancellationToken ct)
+    internal async Task ProcessAsync(FinTrackDbContext db, NotificationDeliveryLeases leases, DeliveryLease lease, CancellationToken ct)
     {
         var row = await (from delivery in leases.Owned(lease).AsNoTracking()
                          join notificationRow in db.UserNotifications.AsNoTracking() on delivery.NotificationId equals notificationRow.Id
@@ -67,9 +66,15 @@ internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, 
         var preference = await db.NotificationPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == notice.UserId, ct);
         if (!features.IsPushAvailable(notice.UserId) || device.UserId != notice.UserId || device.DisabledAt is not null
             || !NotificationDeliveryEligibility.IsCategoryEnabled(preference, notice.Type)
-            || now >= deadline || row.Delivery.Attempts >= MaxAttempts)
+            || now >= deadline)
         {
             await CompleteAsync(leases, lease, NotificationDeliveryStatus.Skipped, null, ct);
+            return;
+        }
+
+        if (row.Delivery.Attempts >= PushRetrySchedule.MaxAttempts)
+        {
+            await CompleteAsync(leases, lease, NotificationDeliveryStatus.Failed, row.Delivery.ProviderStatusCode, ct);
             return;
         }
 
@@ -128,15 +133,11 @@ internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, 
         }
         else
         {
-            var attempts = row.Delivery.Attempts + 1;
-            var jitter = TimeSpan.FromSeconds(Random.Shared.NextDouble() * 5);
-            var backoff = TimeSpan.FromSeconds(15 * Math.Pow(2, attempts - 1)) + jitter;
-            var delay = result.RetryAfter > backoff ? result.RetryAfter.Value : backoff;
-            var retryAt = now + (delay > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : delay);
-            var shouldRetry = (statusCode is null or 429 or >= 500 and <= 599) && attempts < MaxAttempts && retryAt < deadline;
-            var finalStatus = shouldRetry ? NotificationDeliveryStatus.Pending : NotificationDeliveryStatus.Failed;
+            var retryAt = PushRetrySchedule.NextAttempt(statusCode, result.RetryAfter, row.Delivery.Attempts + 1,
+                now, deadline, TimeSpan.FromSeconds(Random.Shared.NextDouble() * 5));
+            var finalStatus = retryAt is null ? NotificationDeliveryStatus.Failed : NotificationDeliveryStatus.Pending;
             var updated = await update.ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, finalStatus)
-                .SetProperty(x => x.ProviderStatusCode, statusCode).SetProperty(x => x.NextAttemptAt, retryAt.UtcDateTime)
+                .SetProperty(x => x.ProviderStatusCode, statusCode).SetProperty(x => x.NextAttemptAt, (retryAt ?? now).UtcDateTime)
                 .SetProperty(x => x.ClaimToken, (Guid?)null).SetProperty(x => x.LeaseExpiresAt, (DateTime?)null), ct);
             if (updated != 0)
                 await db.PushSubscriptions.Where(x => x.Id == device.Id && x.DisabledAt == null)

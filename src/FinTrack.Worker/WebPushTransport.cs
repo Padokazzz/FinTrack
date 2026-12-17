@@ -8,7 +8,7 @@ using Lib.Net.Http.WebPush.Authentication;
 
 namespace FinTrack.Worker;
 
-internal sealed class WebPushTransport(NotificationFeatures features, IConfiguration configuration) : IDisposable
+internal sealed class WebPushTransport(NotificationFeatures features, IConfiguration configuration) : IWebPushTransport, IDisposable
 {
     private readonly HttpClient http = new(new StatusOnlyHandler
     {
@@ -101,3 +101,10 @@ internal sealed class WebPushTransport(NotificationFeatures features, IConfigura
 }
 
 internal readonly record struct PushResult(int? StatusCode, TimeSpan? RetryAfter = null);
+
+internal interface IWebPushTransport
+{
+    bool IsConfigured { get; }
+    Task<PushResult> SendAsync(FinTrack.Domain.Entities.PushSubscription device, UserNotification notification,
+        int ttl, CancellationToken ct);
+}

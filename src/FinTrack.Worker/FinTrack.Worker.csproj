@@ -10,4 +10,7 @@
     <ProjectReference Include="../FinTrack.Application/FinTrack.Application.csproj" />
     <ProjectReference Include="../FinTrack.Infrastructure/FinTrack.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FinTrack.Tests" />
+  </ItemGroup>
 </Project>

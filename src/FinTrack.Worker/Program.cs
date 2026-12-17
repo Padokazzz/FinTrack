@@ -15,7 +15,7 @@ builder.Services.AddSingleton(new NotificationFeatures(builder.Configuration));
 builder.Services.AddScoped<NotificationRecords>();
 builder.Services.AddScoped<NotificationDispatch>();
 builder.Services.AddScoped<NotificationDeliveryLeases>();
-builder.Services.AddSingleton<WebPushTransport>();
+builder.Services.AddSingleton<IWebPushTransport, WebPushTransport>();
 builder.Services.AddHostedService<PendingPushDeliveryProcessor>();
 builder.Services.AddHostedService<NotificationDispatchConsumer>();
 builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(

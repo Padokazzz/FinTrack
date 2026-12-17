@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\FinTrack.Domain\FinTrack.Domain.csproj" />
     <ProjectReference Include="..\..\src\FinTrack.Application\FinTrack.Application.csproj" />
     <ProjectReference Include="..\..\src\FinTrack.Infrastructure\FinTrack.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\FinTrack.Worker\FinTrack.Worker.csproj" />
   </ItemGroup>
 
 </Project>

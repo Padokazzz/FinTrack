@@ -1,8 +1,14 @@
 using System.Security.Cryptography;
 using FinTrack.Domain.Entities;
+using FinTrack.Application.Events;
+using FinTrack.Infrastructure.Market;
+using Microsoft.Extensions.Configuration;
 using FinTrack.Infrastructure.Data;
 using FinTrack.Infrastructure.Notifications;
 using FinTrack.Tests.Messaging;
+using FinTrack.Worker;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace FinTrack.Tests.Notifications;
@@ -112,6 +118,166 @@ public sealed class NotificationPostgresTests
         {
             await DeleteUsersAsync(db, first, second);
         }
+    }
+
+    [PostgresFact]
+    public async Task AlertOutboxAndPerDeviceDispatchAreIdempotentAndLeaseCanBeRecovered()
+    {
+        await using var db = CreateContext();
+        var (user, other) = await CreateUsersAsync(db);
+        var clock = new ControlledClock(new DateTimeOffset(2026, 12, 17, 13, 0, 0, TimeSpan.Zero));
+        var point = new byte[65];
+        point[0] = 4;
+        var features = new NotificationFeatures(new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["Notifications:Enabled"] = "true",
+                ["WebPush:Enabled"] = "true",
+                ["WebPush:AllowedUserIds"] = user.Id.ToString(),
+                ["WebPush:VapidPublicKey"] = NotificationFeaturesTests.Base64Url(point),
+                ["WebPush:SubscriptionEncryptionKey"] = Convert.ToBase64String(new byte[32])
+            }).Build());
+        var alert = new MarketAlert { UserId = user.Id, Symbol = "TEST" };
+        var device = new PushSubscription { Id = Guid.NewGuid(), UserId = user.Id, EndpointHash = Guid.NewGuid().ToString("N") };
+        db.AddRange(alert, device, new NotificationPreference { UserId = user.Id, PushEnabled = true, PriceEnabled = true });
+        await db.SaveChangesAsync();
+
+        try
+        {
+            var now = clock.GetUtcNow();
+            var message = new AlertTriggered(Guid.NewGuid(), "opaque-correlation-123", user.Id, alert.Id, AlertKind.Price,
+                "TEST", "test", null, null, 100, 120, now.AddMinutes(-1), now);
+            var results = await Task.WhenAll(Record(), Record());
+            Assert.Single(results, recorded => recorded);
+            var notification = await db.UserNotifications.SingleAsync(x => x.UserId == user.Id);
+            var envelope = await db.OutboxMessages.SingleAsync(x => x.UserId == user.Id);
+            Assert.Equal(message.CorrelationId, notification.SourceCorrelationId);
+            Assert.Equal(message.EventId, notification.SourceEventId);
+            Assert.Equal(message.CorrelationId, envelope.CorrelationId);
+            Assert.DoesNotContain("TEST", notification.Body);
+            var created = System.Text.Json.JsonSerializer.Deserialize<NotificationCreated>(
+                envelope.Payload, System.Text.Json.JsonSerializerOptions.Web)!;
+
+            var dispatch = new NotificationDispatch(db, features, clock, TimeZoneInfo.Utc);
+            Assert.Equal(1, await dispatch.CreateDeliveriesAsync(created, default));
+            Assert.Equal(0, await dispatch.CreateDeliveriesAsync(created, default));
+            var leases = new NotificationDeliveryLeases(db, clock);
+            var first = Assert.Single(await leases.ClaimAsync(1, default));
+            Assert.Empty(await leases.ClaimAsync(1, default));
+            clock.Advance(TimeSpan.FromMinutes(3));
+            db.ChangeTracker.Clear();
+            var recovered = Assert.Single(await leases.ClaimAsync(1, default));
+            Assert.Equal(first.Id, recovered.Id);
+            Assert.NotEqual(first.Token, recovered.Token);
+            Assert.Equal(0, await leases.DeferAsync(first, clock.GetUtcNow(), default));
+            Assert.Equal(1, await leases.DeferAsync(recovered, clock.GetUtcNow().AddMinutes(10), default));
+            Assert.Empty(await leases.ClaimAsync(1, default));
+
+            async Task<bool> Record()
+            {
+                await using var scope = CreateContext();
+                return await new AlertNotifications(scope, TimeZoneInfo.Utc, new NotificationRecords(scope, features, clock))
+                    .RecordAsync(message, default);
+            }
+        }
+        finally
+        {
+            await DeleteUsersAsync(db, user, other);
+        }
+    }
+
+    [PostgresFact]
+    public async Task ProviderResultsRespectRetryExpiryAndAuthorization()
+    {
+        await using var db = CreateContext();
+        var (user, other) = await CreateUsersAsync(db);
+        var clock = new ControlledClock(new DateTimeOffset(2026, 12, 17, 13, 0, 0, TimeSpan.Zero));
+        var point = new byte[65];
+        point[0] = 4;
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Notifications:Enabled"] = "true",
+            ["WebPush:Enabled"] = "true",
+            ["WebPush:AllowedUserIds"] = user.Id.ToString(),
+            ["WebPush:VapidPublicKey"] = NotificationFeaturesTests.Base64Url(point),
+            ["WebPush:SubscriptionEncryptionKey"] = Convert.ToBase64String(new byte[32])
+        }).Build();
+        var transport = new SyntheticTransport();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var processor = new PendingPushDeliveryProcessor(services.GetRequiredService<IServiceScopeFactory>(), new NotificationFeatures(settings),
+            clock, TimeZoneInfo.Utc, settings, transport, NullLogger<PendingPushDeliveryProcessor>.Instance);
+        var notice = new UserNotification
+        {
+            Id = Guid.NewGuid(), UserId = user.Id, Type = "alert.price", Title = "FinTrack", Body = "Synthetic alert",
+            ActionPath = "/alerts", CreatedAt = clock.GetUtcNow().UtcDateTime,
+            ExpiresAt = clock.GetUtcNow().AddHours(12).UtcDateTime, DeduplicationKey = "synthetic-transport"
+        };
+        db.AddRange(notice, new NotificationPreference { UserId = user.Id, PushEnabled = true, PriceEnabled = true });
+        await db.SaveChangesAsync();
+        try
+        {
+            var authorized = await DeliverAsync(401);
+            Assert.Equal(NotificationDeliveryStatus.Pending, authorized.Delivery.Status);
+            Assert.Equal(0, authorized.Delivery.Attempts);
+            Assert.Null(authorized.Device.DisabledAt);
+
+            var throttled = await DeliverAsync(429, TimeSpan.FromMinutes(10));
+            Assert.Equal(NotificationDeliveryStatus.Pending, throttled.Delivery.Status);
+            Assert.Equal(clock.GetUtcNow().AddMinutes(10).UtcDateTime, throttled.Delivery.NextAttemptAt);
+
+            var expired = await DeliverAsync(410);
+            Assert.Equal(NotificationDeliveryStatus.Expired, expired.Delivery.Status);
+            Assert.NotNull(expired.Device.DisabledAt);
+
+            var sent = await DeliverAsync(202);
+            Assert.Equal(NotificationDeliveryStatus.Sent, sent.Delivery.Status);
+            Assert.NotNull(sent.Device.LastSuccessAt);
+            Assert.Equal(4, transport.Calls);
+
+            async Task<(NotificationDelivery Delivery, PushSubscription Device)> DeliverAsync(int status, TimeSpan? retry = null)
+            {
+                var device = new PushSubscription { Id = Guid.NewGuid(), UserId = user.Id, EndpointHash = Guid.NewGuid().ToString("N") };
+                var delivery = new NotificationDelivery
+                {
+                    Id = Guid.NewGuid(), NotificationId = notice.Id, PushSubscriptionId = device.Id,
+                    Status = NotificationDeliveryStatus.Pending, NextAttemptAt = clock.GetUtcNow().UtcDateTime
+                };
+                db.AddRange(device, delivery);
+                await db.SaveChangesAsync();
+                db.ChangeTracker.Clear();
+                transport.Result = new PushResult(status, retry);
+                var leases = new NotificationDeliveryLeases(db, clock);
+                var lease = Assert.Single(await leases.ClaimAsync(1, default));
+                Assert.Equal(delivery.Id, lease.Id);
+                await processor.ProcessAsync(db, leases, lease, default);
+                db.ChangeTracker.Clear();
+                return (await db.NotificationDeliveries.SingleAsync(x => x.Id == delivery.Id),
+                    await db.PushSubscriptions.SingleAsync(x => x.Id == device.Id));
+            }
+        }
+        finally
+        {
+            await DeleteUsersAsync(db, user, other);
+        }
+    }
+
+    private sealed class SyntheticTransport : IWebPushTransport
+    {
+        public bool IsConfigured => true;
+        public PushResult Result { get; set; }
+        public int Calls { get; private set; }
+
+        public Task<PushResult> SendAsync(PushSubscription device, UserNotification notification, int ttl, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(Result);
+        }
+    }
+
+    private sealed class ControlledClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan elapsed) => now += elapsed;
     }
 
     private static FinTrackDbContext CreateContext() => new(new DbContextOptionsBuilder<FinTrackDbContext>()

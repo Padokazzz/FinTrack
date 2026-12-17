@@ -73,6 +73,12 @@ public sealed class PrivacyService(FinTrackDbContext db, IPasswordHasher passwor
                                where follow.FollowerId == userId && target.Visible
                                select new { follow.CreatedAt, target.Username }).ToListAsync(ct);
         var limits = await insights.GetLimitsAsync(userId, ct);
+        var notifications = await db.UserNotifications.AsNoTracking().Where(x => x.UserId == userId)
+            .Select(x => new { x.Id, x.Type, x.Title, x.Body, x.ActionPath, x.CreatedAt, x.ReadAt, x.ExpiresAt })
+            .ToListAsync(ct);
+        var notificationPreferences = await db.NotificationPreferences.AsNoTracking().Where(x => x.UserId == userId)
+            .Select(x => new { x.PushEnabled, x.PriceEnabled, x.ConcentrationEnabled, x.GoalEnabled,
+                x.QuietHoursStart, x.QuietHoursEnd, x.TimeZone }).SingleOrDefaultAsync(ct);
 
         await transaction.CommitAsync(ct);
         return new
@@ -80,7 +86,8 @@ public sealed class PrivacyService(FinTrackDbContext db, IPasswordHasher passwor
             schemaVersion = 1,
             profile = new { user.Id, user.Name, user.Email, user.CreatedAt, user.UpdatedAt },
             socialProfile, sentApplause, following,
-            accounts, categories, transactions, transfers, recurrences, occurrences, amortizations, limits, emailVerification, investments, manualPrices, marketFavorites, goals, journal, experience, alerts, alertHistory
+            accounts, categories, transactions, transfers, recurrences, occurrences, amortizations, limits, emailVerification, investments, manualPrices, marketFavorites, goals, journal, experience, alerts, alertHistory,
+            notifications, notificationPreferences
         };
     }
 

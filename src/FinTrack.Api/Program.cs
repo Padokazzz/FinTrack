@@ -36,6 +36,7 @@ var builder = WebApplication.CreateBuilder(args.Where(argument => argument != In
 var notificationFeatures = new NotificationFeatures(builder.Configuration);
 builder.Services.AddSingleton(notificationFeatures);
 builder.Services.AddScoped<PushSubscriptions>();
+builder.Services.AddScoped<NotificationInbox>();
 
 const string FrontendCorsPolicy = "FrontendCorsPolicy";
 

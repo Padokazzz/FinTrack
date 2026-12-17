@@ -16,6 +16,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
 TO fintrack_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public."RecurrenceAmortizations" TO fintrack_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."PushSubscriptions", public."NotificationPreferences" TO fintrack_runtime;
+GRANT SELECT ON TABLE public."UserNotifications" TO fintrack_runtime;
+GRANT UPDATE ("ReadAt") ON TABLE public."UserNotifications" TO fintrack_runtime;
 COMMIT;
 
 -- psql prompts for the password without placing it in the SQL source.

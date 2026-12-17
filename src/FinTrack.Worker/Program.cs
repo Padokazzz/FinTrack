@@ -14,6 +14,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new NotificationFeatures(builder.Configuration));
 builder.Services.AddScoped<NotificationRecords>();
 builder.Services.AddScoped<NotificationDispatch>();
+builder.Services.AddScoped<NotificationDeliveryLeases>();
+builder.Services.AddSingleton<WebPushTransport>();
+builder.Services.AddHostedService<PendingPushDeliveryProcessor>();
 builder.Services.AddHostedService<NotificationDispatchConsumer>();
 builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
     builder.Configuration["Recurrences:TimeZone"] ?? "America/Sao_Paulo"));

@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <ProjectReference Include="../FinTrack.Application/FinTrack.Application.csproj" />
     <ProjectReference Include="../FinTrack.Infrastructure/FinTrack.Infrastructure.csproj" />

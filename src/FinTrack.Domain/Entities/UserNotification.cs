@@ -9,7 +9,8 @@ public sealed class UserNotification
     public string Body { get; init; } = "";
     public string ActionPath { get; init; } = "";
     public string DeduplicationKey { get; init; } = "";
-    public Guid SourceEventId { get; init; }
+    public Guid? SourceEventId { get; init; }
+    public string? SourceCorrelationId { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime? ReadAt { get; set; }
     public DateTime ExpiresAt { get; init; }

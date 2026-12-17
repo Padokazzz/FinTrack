@@ -9,6 +9,9 @@ public sealed class NotificationDelivery
     public int Attempts { get; set; }
     public DateTime NextAttemptAt { get; set; }
     public int? ProviderStatusCode { get; set; }
+    public Guid? ClaimToken { get; set; }
+    public DateTime? LeaseExpiresAt { get; set; }
+    public DateTime? LastAttemptAt { get; set; }
     public DateTime? ClaimedAt { get; set; }
     public DateTime? SentAt { get; set; }
 }

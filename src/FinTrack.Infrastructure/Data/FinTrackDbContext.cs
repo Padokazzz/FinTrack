@@ -66,6 +66,14 @@ public class FinTrackDbContext : DbContext
 
     public DbSet<RecurrenceAmortization> RecurrenceAmortizations => Set<RecurrenceAmortization>();
 
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+
+    public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+
     public DbSet<SpendingBudget> SpendingBudgets => Set<SpendingBudget>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -12,6 +12,7 @@ internal abstract class RabbitConsumer<T>(
 {
     private string DeadLetterQueue => queue + ".dead";
 
+    protected virtual bool ConsumeEnabled => true;
     protected virtual TimeSpan ProcessingTimeout => OperationTimeout;
     protected abstract Task DeclareAsync(IChannel channel, CancellationToken ct);
     protected abstract T ReadMessage(BasicDeliverEventArgs delivery);
@@ -37,6 +38,8 @@ internal abstract class RabbitConsumer<T>(
                 }
 
                 await ConsumeAsync(stoppingToken);
+                if (!ConsumeEnabled)
+                    return;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -62,6 +65,12 @@ internal abstract class RabbitConsumer<T>(
         await DeclareAsync(channel, setup.Token);
         await channel.QueueDeclareAsync(DeadLetterQueue, durable: true, exclusive: false,
             autoDelete: false, cancellationToken: setup.Token);
+        if (!ConsumeEnabled)
+        {
+            logger.LogInformation("Declared {Queue} and its dead-letter queue with consumption disabled", queue);
+            return;
+        }
+
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: setup.Token);
 
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);

@@ -13,6 +13,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new NotificationFeatures(builder.Configuration));
 builder.Services.AddScoped<NotificationRecords>();
+builder.Services.AddScoped<NotificationDispatch>();
+builder.Services.AddHostedService<NotificationDispatchConsumer>();
 builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
     builder.Configuration["Recurrences:TimeZone"] ?? "America/Sao_Paulo"));
 builder.Services.AddScoped<GamificationService>();

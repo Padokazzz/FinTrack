@@ -2,4 +2,5 @@
 BEGIN;
 GRANT SELECT, INSERT, UPDATE ON TABLE public."OutboxMessages" TO fintrack_runtime;
 GRANT SELECT, INSERT ON TABLE public."CsvReports" TO fintrack_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."PushSubscriptions", public."NotificationPreferences" TO fintrack_runtime;
 COMMIT;

@@ -10,7 +10,7 @@ namespace FinTrack.Api.Controllers;
 [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
 [Route("api/notifications")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class NotificationsController(
+public sealed partial class NotificationsController(
     ICurrentUserService currentUser, NotificationFeatures features) : ControllerBase
 {
     [HttpGet("capabilities")]

@@ -38,6 +38,9 @@ public sealed class PushSubscriptions(FinTrackDbContext db, TimeProvider clock)
                         active.DisabledAt = now;
                         active.DisabledReason = "transferred";
                         await db.SaveChangesAsync(ct);
+                        await db.NotificationDeliveries
+                            .Where(x => x.PushSubscriptionId == active.Id && x.Status == NotificationDeliveryStatus.Pending)
+                            .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, NotificationDeliveryStatus.Skipped), ct);
                     }
 
                     active = new PushSubscription { Id = Guid.NewGuid(), UserId = userId, EndpointHash = hash, CreatedAt = now };

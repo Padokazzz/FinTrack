@@ -1,10 +1,11 @@
 using FinTrack.Application.Events;
 using FinTrack.Infrastructure.Data;
+using FinTrack.Infrastructure.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace FinTrack.Infrastructure.Market;
 
-public sealed class AlertNotifications(FinTrackDbContext db, TimeZoneInfo timeZone)
+public sealed class AlertNotifications(FinTrackDbContext db, TimeZoneInfo timeZone, NotificationRecords? notifications = null)
 {
     public async Task<bool> RecordAsync(AlertTriggered message, CancellationToken ct)
     {
@@ -34,6 +35,8 @@ public sealed class AlertNotifications(FinTrackDbContext db, TimeZoneInfo timeZo
             TriggeredAt = triggeredAt,
             Value = message.CurrentValue
         });
+        if (notifications is not null)
+            await notifications.RecordAlertAsync(message, midnight, startOfDay.UtcDateTime, startOfNextDay.UtcDateTime, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return true;

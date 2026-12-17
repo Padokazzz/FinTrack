@@ -89,6 +89,7 @@ public sealed class OutboxPublisher(
             TransactionCreated.EventType => (TransactionMessaging.Exchange, TransactionMessaging.DeclareAsync),
             ReportRequested.EventType => (ReportMessaging.Exchange, ReportMessaging.DeclareAsync),
             AlertTriggered.EventType => (AlertMessaging.Exchange, AlertMessaging.DeclareAsync),
+            NotificationCreated.EventType => (NotificationMessaging.Exchange, NotificationMessaging.DeclareExchangeAsync),
             _ => throw new InvalidOperationException($"Unknown outbox event type: {message.EventType}")
         };
         await route.Declare(channel, cancellationToken);

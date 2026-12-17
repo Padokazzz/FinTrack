@@ -37,6 +37,7 @@ var notificationFeatures = new NotificationFeatures(builder.Configuration);
 builder.Services.AddSingleton(notificationFeatures);
 builder.Services.AddScoped<PushSubscriptions>();
 builder.Services.AddScoped<NotificationInbox>();
+builder.Services.AddScoped<NotificationRecords>();
 
 const string FrontendCorsPolicy = "FrontendCorsPolicy";
 
@@ -102,6 +103,9 @@ var limitAuth = builder.Environment.IsProduction() ||
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("push-test", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
     options.AddPolicy("push-subscriptions", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));

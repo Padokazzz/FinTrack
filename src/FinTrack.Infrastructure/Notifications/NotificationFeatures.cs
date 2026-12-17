@@ -22,6 +22,7 @@ public sealed class NotificationFeatures
             Encryption = new SubscriptionEncryption(encryptionKey);
         System.Security.Cryptography.CryptographicOperations.ZeroMemory(encryptionKey);
 
+        MaxPerDayPerUser = Math.Clamp(configuration.GetValue("WebPush:MaxPerDayPerUser", 50), 1, 1000);
         MaxDevicesPerUser = Math.Clamp(configuration.GetValue("WebPush:MaxDevicesPerUser", 10), 1, 100);
         var configuredIds = configuration["WebPush:AllowedUserIds"] ?? "";
         foreach (var value in configuredIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -33,6 +34,7 @@ public sealed class NotificationFeatures
 
     public string? VapidPublicKey { get; }
     public SubscriptionEncryption? Encryption { get; }
+    public int MaxPerDayPerUser { get; }
     public int MaxDevicesPerUser { get; }
 
     public bool NotificationsEnabled { get; }

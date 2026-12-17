@@ -3,6 +3,7 @@ using FinTrack.Application.Extensions;
 using FinTrack.Infrastructure.Extensions;
 using FinTrack.Infrastructure.Gamification;
 using FinTrack.Infrastructure.Messaging;
+using FinTrack.Infrastructure.Notifications;
 using FinTrack.Worker;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -10,6 +11,8 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(new NotificationFeatures(builder.Configuration));
+builder.Services.AddScoped<NotificationRecords>();
 builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(
     builder.Configuration["Recurrences:TimeZone"] ?? "America/Sao_Paulo"));
 builder.Services.AddScoped<GamificationService>();

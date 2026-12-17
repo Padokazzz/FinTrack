@@ -15,6 +15,7 @@ using FinTrack.Application.Extensions;
 using FinTrack.Api.Services;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using FinTrack.Infrastructure.Messaging;
+using FinTrack.Infrastructure.Notifications;
 using FinTrack.Application.Interfaces.Services;
 using FluentValidation;
 using FinTrack.Application.DTOs.Auth;
@@ -31,6 +32,9 @@ using FinTrack.Infrastructure.Authentication;
 const string InitializeHistoryFlag = "--initialize-amortization-integrity";
 var initializeHistory = args.Contains(InitializeHistoryFlag, StringComparer.Ordinal);
 var builder = WebApplication.CreateBuilder(args.Where(argument => argument != InitializeHistoryFlag).ToArray());
+
+var notificationFeatures = new NotificationFeatures(builder.Configuration);
+builder.Services.AddSingleton(notificationFeatures);
 
 const string FrontendCorsPolicy = "FrontendCorsPolicy";
 
@@ -266,6 +270,9 @@ if (rabbitMqEnabled)
 }
 
 var app = builder.Build();
+
+if (app.Environment.IsProduction() && notificationFeatures.WebPushEnabled && !notificationFeatures.HasEligibleAudience)
+    app.Logger.LogError("Web Push is disabled because no eligible audience is configured.");
 
 if (builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {

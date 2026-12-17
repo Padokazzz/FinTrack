@@ -5,4 +5,6 @@ GRANT SELECT, INSERT ON TABLE public."CsvReports" TO fintrack_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."PushSubscriptions", public."NotificationPreferences" TO fintrack_runtime;
 GRANT SELECT ON TABLE public."UserNotifications" TO fintrack_runtime;
 GRANT UPDATE ("ReadAt") ON TABLE public."UserNotifications" TO fintrack_runtime;
+GRANT SELECT ("Id", "PushSubscriptionId", "Status") ON TABLE public."NotificationDeliveries" TO fintrack_runtime;
+GRANT UPDATE ("Status") ON TABLE public."NotificationDeliveries" TO fintrack_runtime;
 COMMIT;

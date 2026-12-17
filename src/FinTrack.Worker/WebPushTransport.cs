@@ -12,7 +12,12 @@ internal sealed class WebPushTransport(NotificationFeatures features, IConfigura
 {
     private readonly HttpClient http = new(new StatusOnlyHandler
     {
-        InnerHandler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }
+        InnerHandler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseProxy = false,
+            MaxResponseDrainSize = 0
+        }
     }) { Timeout = TimeSpan.FromSeconds(10) };
 
     public bool IsConfigured =>

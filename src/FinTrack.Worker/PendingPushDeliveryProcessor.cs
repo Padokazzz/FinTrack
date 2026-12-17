@@ -12,6 +12,7 @@ internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, 
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
     private static readonly TimeSpan CircuitCooldown = TimeSpan.FromMinutes(15);
     private DateTimeOffset suspendedUntil;
+    private int consecutiveBadRequests;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -109,6 +110,14 @@ internal sealed class PendingPushDeliveryProcessor(IServiceScopeFactory scopes, 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var statusCode = result.StatusCode;
         var update = leases.Owned(lease);
+        consecutiveBadRequests = statusCode == 400 ? consecutiveBadRequests + 1 : 0;
+        if (consecutiveBadRequests >= 3)
+        {
+            suspendedUntil = now + CircuitCooldown;
+            consecutiveBadRequests = 0;
+            logger.LogError("Repeated Web Push payload failures; delivery paused until {ResumeAt}", suspendedUntil);
+        }
+
         if (statusCode is 401 or 403)
         {
             suspendedUntil = now + CircuitCooldown;
